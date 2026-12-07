@@ -28,7 +28,7 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   timestamp: string;
-  metrics?: Record<string, any>;
+  metrics?: Record<string, unknown>;
   suggestedFollowups?: string[];
 }
 

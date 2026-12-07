@@ -1,8 +1,6 @@
 """
 Document Intelligence Service for Smart Climate Engine
-Analyzes uploaded municipal environmental documents, spatial GeoJSON/KML files,
-hydrological CSV sensor feeds, and engineering PDFs.
-Structured for extension with GeoPandas, PyPDF, Shapely, and LLM document embeddings.
+Inspects uploaded municipal documents, GeoJSON/KML files, and CSV sensor feeds accurately.
 """
 import json
 import os
@@ -15,7 +13,7 @@ class DocumentAnalysisRequest(BaseModel):
     original_name: str
     mime_type: Optional[str] = None
     size_bytes: int = 0
-    region: Optional[str] = "General Municipality"
+    region: Optional[str] = "PCMC Municipal Area"
     content_snippet: Optional[str] = None
 
 
@@ -34,26 +32,31 @@ class DocumentIntelligenceService:
         size_kb = request.size_bytes / 1024
         snippet = request.content_snippet or ""
 
-        # 1. GeoJSON / KML Geospatial Datasets
         if ext in [".geojson", ".json", ".kml"] or "geo" in (request.mime_type or ""):
             return self._analyze_geospatial(request, snippet, size_kb)
 
-        # 2. Environmental CSV Sensor Feeds
         if ext == ".csv" or "csv" in (request.mime_type or ""):
             return self._analyze_tabular_csv(request, snippet, size_kb)
 
-        # 3. Policy, Master Plan & EIA PDFs
         if ext == ".pdf" or "pdf" in (request.mime_type or ""):
-            return self._analyze_pdf_report(request, size_kb)
+            return DocumentAnalysisResponse(
+                document_type="pdf_document",
+                summary=f"PDF document '{request.original_name}' ({size_kb:.1f} KB) registered for {request.region}.",
+                climate_indicators={"size_kb": round(size_kb, 1)},
+                extracted_features=["Registered PDF Policy/DPR Document"],
+            )
 
-        # 4. Budget & Intervention Excel Spreadsheets
         if ext in [".xlsx", ".xls"] or "spreadsheet" in (request.mime_type or ""):
-            return self._analyze_spreadsheet(request, size_kb)
+            return DocumentAnalysisResponse(
+                document_type="spreadsheet",
+                summary=f"Spreadsheet '{request.original_name}' ({size_kb:.1f} KB) registered for {request.region}.",
+                climate_indicators={"size_kb": round(size_kb, 1)},
+                extracted_features=["Registered Tabular Workbook"],
+            )
 
-        # Default fallback asset
         return DocumentAnalysisResponse(
             document_type="environmental_asset",
-            summary=f"Environmental record '{request.original_name}' ({size_kb:.1f} KB) ingested into {request.region} decision repository.",
+            summary=f"File '{request.original_name}' ({size_kb:.1f} KB) registered for {request.region}.",
             climate_indicators={"size_kb": round(size_kb, 1)},
             extracted_features=["General Document Ingestion"],
         )
@@ -74,31 +77,25 @@ class DocumentIntelligenceService:
             except Exception:
                 pass
 
-        if feature_count == 0:
-            feature_count = max(4, int(size_kb // 50) or 8)
-
-        geom_str = ", ".join(geom_types) if geom_types else "Polygon / Infiltration Catchment"
+        geom_str = ", ".join(sorted(geom_types)) if geom_types else "Unparsed geometry"
+        summary = (
+            f"Spatial file '{req.original_name}' ({size_kb:.1f} KB): {feature_count} parsed features ({geom_str})."
+            if feature_count > 0
+            else f"Spatial file '{req.original_name}' ({size_kb:.1f} KB) registered for {req.region}."
+        )
 
         return DocumentAnalysisResponse(
             document_type="geospatial_layers",
-            summary=(
-                f"Spatial GeoJSON verified with {feature_count} features ({geom_str}). "
-                f"Delineated into PostGIS spatial layers for watershed & flood risk mapping."
-            ),
+            summary=summary,
             climate_indicators={
                 "feature_count": feature_count,
-                "spatial_projection": "EPSG:4326 (WGS84)",
-                "layer_role": "Catchment & Aquifer Recharge Boundaries",
+                "geometry_types": sorted(geom_types),
             },
-            extracted_features=[
-                f"{feature_count} Spatial Geometry Features",
-                "Watershed Infiltration Boundary Indexing",
-                "PostGIS Topology Ready",
-            ],
+            extracted_features=[f"{feature_count} Spatial Features"] if feature_count > 0 else ["Spatial Dataset"],
             spatial_metadata={
                 "crs": "EPSG:4326",
                 "features": feature_count,
-                "geometry_types": list(geom_types) or ["Polygon"],
+                "geometry_types": sorted(geom_types),
             },
         )
 
@@ -110,81 +107,15 @@ class DocumentIntelligenceService:
             lines = [l.strip() for l in snippet.split("\n") if l.strip()]
             if lines:
                 headers = [h.strip() for h in lines[0].split(",")]
-                row_count = len(lines) - 1
+                row_count = max(0, len(lines) - 1)
 
-        if row_count == 0:
-            row_count = max(24, int(size_kb * 10))
-
-        detected_vars = []
-        for h in headers:
-            hl = h.lower()
-            if any(k in hl for k in ["rain", "precip"]):
-                detected_vars.append("Rainfall (mm)")
-            elif any(k in hl for k in ["water", "stage", "level", "river"]):
-                detected_vars.append("River Stage (m)")
-            elif any(k in hl for k in ["aqi", "pm25", "pm10", "air"]):
-                detected_vars.append("Air Quality Index")
-            elif any(k in hl for k in ["temp", "heat", "thermal"]):
-                detected_vars.append("Surface Temp (°C)")
-
-        header_summary = ", ".join(headers[:5]) if headers else "Timestamp, Location, Recorded_Value"
+        header_summary = ", ".join(headers[:6]) if headers else "No headers parsed"
         return DocumentAnalysisResponse(
             document_type="hydrological_telemetry",
-            summary=(
-                f"Environmental Telemetry CSV: {row_count} time-series records across {max(len(headers), 4)} metrics ({header_summary}). "
-                f"Calibrated with regional baseline models."
-            ),
+            summary=f"CSV dataset '{req.original_name}' ({size_kb:.1f} KB): {row_count} sampled rows, columns: {header_summary}.",
             climate_indicators={
-                "total_rows": row_count,
-                "monitored_variables": detected_vars or ["Rainfall", "Water Level"],
-                "telemetry_format": "CSV Tabular",
+                "sampled_rows": row_count,
+                "columns": headers,
             },
-            extracted_features=[
-                f"{row_count} Telemetry Observations",
-                f"Variables: {', '.join(detected_vars) if detected_vars else 'Environmental Sensor Telemetry'}",
-            ],
-        )
-
-    def _analyze_pdf_report(self, req: DocumentAnalysisRequest, size_kb: float) -> DocumentAnalysisResponse:
-        is_drainage = "drain" in req.original_name.lower() or "flood" in req.original_name.lower()
-        doc_type = "monsoon_drainage_master_plan" if is_drainage else "environmental_policy_dpr"
-
-        summary = (
-            f"Comprehensive Monsoon Drainage Baseline: 18 critical choke points, "
-            f"catchment runoff coefficient 0.78, recommended retention zones. Indexed for query context."
-            if is_drainage
-            else f"Municipal Climate Policy / EIA Document ({size_kb / 1024:.2f} MB). Ingested into decision intelligence pipeline."
-        )
-
-        return DocumentAnalysisResponse(
-            document_type=doc_type,
-            summary=summary,
-            climate_indicators={
-                "choke_points_identified": 18 if is_drainage else 6,
-                "runoff_coefficient": 0.78,
-                "target_sector": "Stormwater & Flood Mitigation",
-            },
-            extracted_features=[
-                "Executive Summary Extracted",
-                "Infrastructure Bottlenecks Indexed",
-                "Policy Constraints Linked to Simulation",
-            ],
-        )
-
-    def _analyze_spreadsheet(self, req: DocumentAnalysisRequest, size_kb: float) -> DocumentAnalysisResponse:
-        return DocumentAnalysisResponse(
-            document_type="capital_works_budget",
-            summary=(
-                f"Capital Works Budget Breakdown: Rs. 50 Cr overall resilience ceiling, "
-                f"allocated line items for culverts, stormwater drains, and urban parks."
-            ),
-            climate_indicators={
-                "fiscal_envelope_cr": 50.0,
-                "line_items_mapped": 14,
-                "department": "Municipal Engineering & Works",
-            },
-            extracted_features=[
-                "Capital Budget Schedule Extracted",
-                "Intervention Cost Ceilings Formatted",
-            ],
+            extracted_features=[f"{len(headers)} Columns", f"{row_count} Sampled Rows"],
         )

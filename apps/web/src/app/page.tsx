@@ -5,53 +5,69 @@ import { Navbar } from "../components/Navbar";
 import { DecisionMatrix } from "../components/DecisionMatrix";
 import { ScenarioSimulator } from "../components/ScenarioSimulator";
 import { OfficialChat } from "../components/OfficialChat";
-import { DocumentIngestion } from "../components/DocumentIngestion";
 import { GeospatialMap } from "../components/GeospatialMap";
-import { EnvironmentalExplorer } from "../components/EnvironmentalExplorer";
-import {
-  climateApi,
-  DEFAULT_SCENARIOS,
-  DEFAULT_DATA_POINTS,
-  DEFAULT_REGIONS,
-} from "../lib/api";
-import type {
-  ScenarioOption,
-  EnvironmentalDataPoint,
-  EnvironmentalSummary,
-  RegionInfo,
-} from "../lib/types";
-import { ShieldCheck } from "lucide-react";
+import { InfraRequestForm } from "../components/InfraRequestForm";
+import { InfraResultDashboard } from "../components/InfraResultDashboard";
+import { infraApi, type AnalysisResult, type DesignCandidate } from "../lib/infra-api";
 
 export default function Home() {
-  const [activeTab, setActiveTab] = useState<string>("matrix");
-  const [regions, setRegions] = useState<RegionInfo[]>(DEFAULT_REGIONS);
-  const [selectedRegion, setSelectedRegion] = useState<string>("Pune & PCMC Metropolitan Area");
-  const [scenarios, setScenarios] = useState<ScenarioOption[]>(DEFAULT_SCENARIOS);
-  const [dataPoints, setDataPoints] = useState<EnvironmentalDataPoint[]>(DEFAULT_DATA_POINTS);
-  const [summaries, setSummaries] = useState<EnvironmentalSummary[]>([]);
+  const [activeTab, setActiveTab] = useState<string>("infra");
+  const [recentProjects, setRecentProjects] = useState<AnalysisResult[]>([]);
+  const [activeProject, setActiveProject] = useState<AnalysisResult | null>(null);
+  const [infraLoading, setInfraLoading] = useState<boolean>(false);
+  const [isApproving, setIsApproving] = useState<boolean>(false);
   const [chatInitialPrompt, setChatInitialPrompt] = useState<string | null>(null);
 
-  // Load initial data through Express backend
   useEffect(() => {
-    async function loadData() {
-      try {
-        const [regList, pts, sums] = await Promise.all([
-          climateApi.getRegions(),
-          climateApi.getEnvironmentalData(),
-          climateApi.getEnvironmentalSummary(),
-        ]);
-        if (regList && regList.length > 0) {
-          setRegions(regList);
-          setSelectedRegion(regList[0].name);
+    infraApi
+      .listRequests()
+      .then((res) => {
+        if (res.data && res.data.length > 0) {
+          setRecentProjects(res.data);
+          setActiveProject(res.data[0]);
         }
-        if (pts && pts.length > 0) setDataPoints(pts);
-        if (sums && sums.length > 0) setSummaries(sums);
-      } catch (err) {
-        console.warn("Using offline presentation baseline:", err);
-      }
-    }
-    loadData();
+      })
+      .catch((err) => {
+        console.error("Failed to load recent requests:", err);
+      });
   }, []);
+
+  const handleProjectResult = (result: AnalysisResult) => {
+    if (result && result.success) {
+      setActiveProject(result);
+      setRecentProjects((prev) => [
+        result,
+        ...prev.filter((p) => p.request_id !== result.request_id),
+      ]);
+    }
+  };
+
+  const handleApprove = async (candidate: DesignCandidate) => {
+    if (!activeProject?.request_id || isApproving) return;
+    setIsApproving(true);
+    try {
+      const res = await infraApi.approveRequest(activeProject.request_id, {
+        candidate_id: candidate.id,
+        rank: candidate.rank,
+        officer_name: activeProject.officer_name || "PCMC Officer",
+      });
+
+      const updated: AnalysisResult = {
+        ...activeProject,
+        status: "approved",
+        approved_candidate_id: res.data.candidate_id,
+        approved_at: res.data.approved_at,
+      };
+      setActiveProject(updated);
+      setRecentProjects((prev) =>
+        prev.map((p) => (p.request_id === updated.request_id ? updated : p)),
+      );
+    } catch (err) {
+      console.error("Approval failed:", err);
+    } finally {
+      setIsApproving(false);
+    }
+  };
 
   const handleNavigateToChat = (query: string) => {
     setChatInitialPrompt(query);
@@ -63,75 +79,62 @@ export default function Home() {
       <Navbar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
-        selectedRegion={selectedRegion}
-        setSelectedRegion={setSelectedRegion}
-        regions={regions}
+        activeProject={activeProject}
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        {activeTab === "infra" && (
+          <div className="space-y-5">
+            <InfraRequestForm
+              onResult={handleProjectResult}
+              recentProjects={recentProjects}
+              activeProjectId={activeProject?.request_id}
+              onSelectProject={setActiveProject}
+              isLoading={infraLoading}
+              setIsLoading={setInfraLoading}
+            />
+            <InfraResultDashboard
+              result={activeProject}
+              onApprove={handleApprove}
+              isApproving={isApproving}
+            />
+          </div>
+        )}
+
         {activeTab === "matrix" && (
           <DecisionMatrix
-            scenarios={scenarios}
-            selectedRegion={selectedRegion}
+            key={activeProject?.request_id || "matrix-empty"}
+            activeProject={activeProject}
+            onApprove={handleApprove}
+            isApproving={isApproving}
+            onNavigateToTab={setActiveTab}
             onNavigateToChat={handleNavigateToChat}
           />
         )}
 
         {activeTab === "simulator" && (
           <ScenarioSimulator
-            selectedRegion={selectedRegion}
-            regions={regions}
+            key={activeProject?.request_id || "sim-default"}
+            activeProject={activeProject}
             onNavigateToChat={handleNavigateToChat}
           />
         )}
 
+        {activeTab === "gis" && <GeospatialMap activeProject={activeProject} />}
+
         {activeTab === "chat" && (
           <OfficialChat
-            selectedRegion={selectedRegion}
-            onNavigateToTab={(tab) => setActiveTab(tab)}
-          />
-        )}
-
-        {activeTab === "files" && (
-          <DocumentIngestion
-            selectedRegion={selectedRegion}
-            regions={regions}
-          />
-        )}
-
-        {activeTab === "gis" && (
-          <GeospatialMap
-            dataPoints={dataPoints}
-            selectedRegion={selectedRegion}
-          />
-        )}
-
-        {activeTab === "explorer" && (
-          <EnvironmentalExplorer
-            dataPoints={dataPoints}
-            summaries={summaries}
-            selectedRegion={selectedRegion}
+            activeProject={activeProject}
+            initialPrompt={chatInitialPrompt}
+            onClearInitialPrompt={() => setChatInitialPrompt(null)}
           />
         )}
       </main>
 
-      {/* Clean Municipal Footer */}
-      <footer className="border-t border-notion-border bg-notion-bg py-7 text-sm text-notion-secondary mt-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="flex items-center space-x-2.5">
-            <div className="w-6 h-6 rounded-lg bg-notion-sidebar border border-notion-border flex items-center justify-center text-accent-emerald">
-              <ShieldCheck className="w-4 h-4" />
-            </div>
-            <span className="text-notion-text font-semibold text-sm sm:text-base">Smart Climate Engine</span>
-            <span className="text-xs sm:text-sm text-notion-secondary">· Decision Intelligence Platform</span>
-          </div>
-
-          <div className="text-center md:text-right text-xs sm:text-sm text-notion-secondary">
-            <span>Express API Gateway (Port 4000) · Python ML Simulation Engine · PostGIS Database</span>
-            <div className="text-notion-secondary mt-1">
-              Multi-Objective Pareto Optimization · Municipal Climate Planning
-            </div>
-          </div>
+      <footer className="border-t border-notion-border bg-notion-bg py-4 text-xs text-notion-secondary">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">
+          <span>Smart Climate Engine · Pimpri-Chinchwad Municipal Corporation</span>
+          <span>FastAPI · Express · PostGIS 16 · Next.js</span>
         </div>
       </footer>
     </div>

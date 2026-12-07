@@ -2,3 +2,23 @@ fastapi
 uvicorn[standard]
 pydantic-settings
 httpx
+# NLP
+spacy
+# LangChain + LangGraph
+langchain==0.2.16
+langchain-community==0.2.16
+langchain-core==0.2.38
+langgraph==0.2.28
+# ML models
+scikit-learn
+numpy
+pandas
+# Optimization
+pymoo
+# DB
+asyncpg
+psycopg2-binary
+# Utilities
+python-dotenv
+aiohttp
+requests

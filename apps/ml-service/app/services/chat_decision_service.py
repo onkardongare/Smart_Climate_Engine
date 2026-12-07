@@ -1,14 +1,17 @@
 """
 Chat Decision Service for Smart Climate Engine
-Provides AI decision intelligence reasoning, query understanding, trade-off comparisons,
-and executive council briefing drafting for municipal officials.
-Designed to integrate with future LLMs, LangChain, or Nugen AI reasoning models.
+Grounds responses in real PostgreSQL telemetry, climate rules, uploaded documents,
+and active project candidates (plus optional Nugen AI LLM completion when configured).
 """
+import datetime
+import os
 from typing import Any, Dict, List, Optional
+import httpx
 from pydantic import BaseModel, Field
 
-from app.schemas.query import QueryUnderstandingRequest, ProblemType
+from app.db import query_all, query_one
 from app.services.query_understanding_service import understand_query
+from app.schemas.query import QueryUnderstandingRequest
 
 
 class ChatMessagePayload(BaseModel):
@@ -19,11 +22,11 @@ class ChatMessagePayload(BaseModel):
 class ChatDecisionRequest(BaseModel):
     message: str
     history: Optional[List[ChatMessagePayload]] = Field(default_factory=list)
-    region: Optional[str] = "General Municipality"
-    budget: Optional[float] = 50.0  # in Crores INR
+    region: Optional[str] = "PCMC Municipal Area, Pune"
+    budget: Optional[float] = 50.0
     priorities: Optional[List[str]] = Field(default_factory=list)
     uploaded_files_context: Optional[List[str]] = Field(default_factory=list)
-    environmental_context: Optional[Dict[str, Any]] = Field(default_factory=dict)
+    active_project: Optional[Dict[str, Any]] = None
 
 
 class ChatDecisionResponse(BaseModel):
@@ -37,84 +40,268 @@ class ChatDecisionResponse(BaseModel):
 
 
 class ChatDecisionService:
-    def __init__(self):
-        pass
+    def _load_db_context(self) -> Dict[str, Any]:
+        sensors = query_all(
+            """
+            SELECT variable,
+                   COUNT(*)::int AS count,
+                   ROUND(AVG(value)::numeric, 2)::float AS avg_val,
+                   ROUND(MAX(value)::numeric, 2)::float AS max_val
+            FROM environmental.data_points
+            GROUP BY variable
+            ORDER BY variable
+            """
+        )
+        files = query_all(
+            """
+            SELECT original_name, mime_type, region, summary
+            FROM environmental.uploaded_files
+            ORDER BY uploaded_at DESC
+            LIMIT 10
+            """
+        )
+        rules = query_all(
+            """
+            SELECT project_type, rule_name, min_tree_strip_m::float, min_green_cover_pct::float,
+                   required_permeable_paving_pct::float, notes
+            FROM climate.rules
+            ORDER BY project_type
+            """
+        )
+        latest_req = query_one(
+            """
+            SELECT r.id::text, r.project_type, r.location_description, r.budget_crores::float, r.status,
+                   pc.design_title, pc.estimated_cost_crores::float, pc.heat_reduction_c::float,
+                   pc.flood_risk_change_pct::float, pc.trees_count
+            FROM projects.requests r
+            LEFT JOIN decisions.project_candidates pc ON pc.request_id = r.id AND pc.is_recommended = TRUE
+            ORDER BY r.created_at DESC
+            LIMIT 1
+            """
+        )
+        return {
+            "sensors": sensors,
+            "files": files,
+            "rules": rules,
+            "latest_project": latest_req,
+        }
+
+    def _try_nugen_ai(self, message: str, context_text: str) -> Optional[str]:
+        api_key = os.getenv("NUGEN_API_KEY", "").strip()
+        base_url = os.getenv("NUGEN_BASE_URL", "https://api.nugen.ai").rstrip("/")
+        if not api_key or api_key == "your_nugen_api_key_here":
+            return None
+        try:
+            with httpx.Client(timeout=12.0) as client:
+                res = client.post(
+                    f"{base_url}/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                    json={
+                        "model": "nugen-reasoner",
+                        "messages": [
+                            {
+                                "role": "system",
+                                "content": (
+                                    "You are the PCMC Climate Infrastructure Decision Assistant. "
+                                    "Answer concisely using only the verified database & simulation context provided:\n"
+                                    + context_text
+                                ),
+                            },
+                            {"role": "user", "content": message},
+                        ],
+                    },
+                )
+                if res.status_code == 200:
+                    data = res.json()
+                    return data["choices"][0]["message"]["content"]
+        except Exception:
+            return None
+        return None
 
     def process_chat_message(self, request: ChatDecisionRequest) -> ChatDecisionResponse:
-        import datetime
         now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
-
         raw_query = request.message.strip()
         lower_query = raw_query.lower()
 
-        # Step 1: Run NLP Query Understanding
         query_understanding = understand_query(QueryUnderstandingRequest(query=raw_query))
         sq = query_understanding.structured_query
 
-        # Determine effective region and budget
-        active_region = sq.region or request.region or "General Municipality"
+        db_ctx = self._load_db_context()
+        proj = request.active_project or {}
+        parsed_proj = proj.get("parsed_request") or {}
+        candidates = proj.get("candidates") or []
+        recommended = proj.get("recommended") or (candidates[0] if candidates else None)
+
+        active_region = sq.region or parsed_proj.get("location_description") or request.region or "PCMC Municipal Area"
         if sq.budget:
             active_budget = round(sq.budget / 10_000_000, 1)
+        elif parsed_proj.get("budget_crores"):
+            active_budget = float(parsed_proj["budget_crores"])
         else:
-            active_budget = float(request.budget or 50.0)
+            active_budget = float(request.budget or 25.0)
 
-        # File repository context
-        files_count = len(request.uploaded_files_context or [])
-        file_names = request.uploaded_files_context or [
-            "City_Monsoon_Drainage_MasterPlan_2025.pdf",
-            "Regional_Aquifer_Recharge_Zones.geojson",
-        ]
+        # Build factual context string for optional LLM or grounded synthesis
+        sensor_lines = ", ".join(
+            f"{s['variable']}: avg {s['avg_val']} (max {s['max_val']}, {s['count']} stations)"
+            for s in db_ctx["sensors"]
+        ) or "No telemetry records found"
 
-        # Step 2: Route by Intent (Trade-off, Council Resolution, Files, or Decision Assessment)
-        metrics: Optional[Dict[str, Any]] = None
+        cand_lines = "\n".join(
+            f"- Rank {c.get('rank')}: {c.get('design_title')} | Cost Rs. {c.get('estimated_cost_crores')} Cr | "
+            f"Heat -{c.get('heat_reduction_c')}°C | Flood {c.get('flood_risk_change_pct')}% | "
+            f"Traffic +{c.get('traffic_change_pct')}% | {c.get('trees_count', 0)} trees"
+            for c in candidates
+        )
+
+        context_summary = (
+            f"Active Corridor: {active_region} | Budget: Rs. {active_budget} Cr\n"
+            f"Live PostGIS Telemetry: {sensor_lines}\n"
+            f"Indexed Files: {[f['original_name'] for f in db_ctx['files']]}\n"
+            f"Candidates:\n{cand_lines or 'None loaded'}"
+        )
+
+        llm_reply = self._try_nugen_ai(raw_query, context_summary)
+        if llm_reply:
+            return ChatDecisionResponse(
+                reply=llm_reply,
+                structured_intent={"problem_type": sq.problem_type.value, "confidence": sq.confidence},
+                suggested_followups=[
+                    "Compare the top candidate options for this corridor",
+                    "Draft a municipal approval note for the recommended design",
+                    "Summarize live PostGIS sensor telemetry",
+                ],
+                region=active_region,
+                budget=active_budget,
+                timestamp=now_iso,
+            )
+
+        # Grounded deterministic synthesis using real DB & active project records
         suggested_followups: List[str] = []
 
-        if any(w in lower_query for w in ["file", "document", "upload", "data", "repository", "dataset", "geojson"]):
-            reply = self._generate_files_reply(active_region, active_budget, file_names, files_count)
+        if any(w in lower_query for w in ["file", "document", "upload", "repository", "dataset", "geojson"]):
+            files = db_ctx["files"]
+            if files:
+                file_lines = "\n".join(
+                    f"{i + 1}. **{f['original_name']}** ({f.get('region') or 'PCMC'}) — {f.get('summary') or 'Indexed'}"
+                    for i, f in enumerate(files)
+                )
+                reply = (
+                    f"### Municipal Document Repository ({len(files)} Indexed Files)\n\n"
+                    f"{file_lines}"
+                )
+            else:
+                reply = "### Municipal Document Repository\n\nNo documents are currently uploaded in `environmental.uploaded_files`."
             suggested_followups = [
-                "Simulate flood reduction using the uploaded drainage master plan",
-                "What are the high-risk flood zones identified in our data?",
-                "Export executive brief comparing all available scenarios",
+                "Summarize live PostGIS sensor telemetry",
+                "Compare candidate designs for the active project",
             ]
 
-        elif any(w in lower_query for w in ["resolution", "council", "brief", "commissioner", "memo", "approval", "order"]):
-            reply = self._generate_resolution_reply(active_region, active_budget)
+        elif any(w in lower_query for w in ["sensor", "telemetry", "rainfall", "temperature", "aqi", "water level", "postgis"]):
+            rows_md = "\n".join(
+                f"| {s['variable'].replace('_', ' ').title()} | {s['count']} | {s['avg_val']} | {s['max_val']} |"
+                for s in db_ctx["sensors"]
+            )
+            reply = (
+                f"### Live PostGIS Environmental Telemetry\n\n"
+                f"| Variable | Stations | Average | Peak |\n"
+                f"| :--- | :---: | :---: | :---: |\n"
+                f"{rows_md}"
+            )
             suggested_followups = [
-                "What are the specific trade-offs between Option A and Option D?",
-                "Can we adjust the budget down to Rs. 25 Crore?",
-                "How do we monitor groundwater recharge post-implementation?",
+                "Compare candidate designs for the active project",
+                "Show applicable PCMC climate rules",
             ]
 
-        elif any(w in lower_query for w in ["trade-off", "tradeoff", "compare", "difference", "versus", "vs", "option a", "drainage"]):
-            metrics = {
-                "optionA_cost": "Rs. 48.0 Cr",
-                "optionA_flood": "82%",
-                "optionA_gw": "-15%",
-                "optionD_cost": "Rs. 35.0 Cr",
-                "optionD_flood": "79%",
-                "optionD_gw": "+65%",
-                "savings": "Rs. 13-15 Cr",
-            }
-            reply = self._generate_tradeoff_reply(active_region, active_budget)
+        elif any(w in lower_query for w in ["rule", "policy", "compliance", "mandate"]):
+            rules_md = "\n".join(
+                f"- **{r['project_type'].replace('_', ' ').title()}** ({r['rule_name']}): "
+                f"Min green cover {r['min_green_cover_pct']}%, min tree strip {r['min_tree_strip_m']}m, "
+                f"permeable paving {r['required_permeable_paving_pct']}%. {r.get('notes') or ''}"
+                for r in db_ctx["rules"]
+            )
+            reply = f"### PCMC Climate Action Rules\n\n{rules_md}"
             suggested_followups = [
-                "Can we add rainwater harvesting to Option D?",
-                f"What is the simulation result for a {round(active_budget * 0.6)} Cr budget?",
-                "Draft an official resolution note for the Commissioner",
+                "Draft a municipal approval note for the active project",
+                "Summarize live PostGIS sensor telemetry",
+            ]
+
+        elif any(w in lower_query for w in ["resolution", "council", "memo", "approval", "commissioner", "note"]):
+            if recommended:
+                reply = (
+                    f"### Municipal Approval Note — {active_region}\n\n"
+                    f"**Project Type:** {str(parsed_proj.get('project_type', 'Infrastructure')).replace('_', ' ').title()}  \n"
+                    f"**Recommended Option:** {recommended.get('design_title')}  \n"
+                    f"**Estimated Capex:** Rs. {recommended.get('estimated_cost_crores')} Cr "
+                    f"(Sanctioned ceiling: Rs. {active_budget} Cr)  \n\n"
+                    f"**Projected Outcomes:**\n"
+                    f"- Surface heat reduction: **-{recommended.get('heat_reduction_c')}°C** "
+                    f"({recommended.get('trees_count', 0)} trees, {recommended.get('tree_species', 'native species')})\n"
+                    f"- Flood risk change: **{recommended.get('flood_risk_change_pct')}%**\n"
+                    f"- Traffic impact: **+{recommended.get('traffic_change_pct')}%**\n"
+                    f"- Carbon offset: **{recommended.get('carbon_offset_t_per_yr')} t CO₂/yr**"
+                )
+            else:
+                reply = (
+                    f"### Municipal Approval Note — {active_region}\n\n"
+                    f"No active project analysis is loaded yet. Run an analysis in **Analyze** first to generate "
+                    f"Pareto-optimal candidate metrics for the Rs. {active_budget} Cr sanction."
+                )
+            suggested_followups = [
+                "Compare candidate designs for the active project",
+                "Show applicable PCMC climate rules",
+            ]
+
+        elif candidates and len(candidates) >= 2 and any(
+            w in lower_query for w in ["compare", "trade", "vs", "versus", "alternative", "option", "explain"]
+        ):
+            table_rows = "\n".join(
+                f"| {c.get('design_title')} | Rs. {c.get('estimated_cost_crores')} Cr | "
+                f"-{c.get('heat_reduction_c')}°C | {c.get('flood_risk_change_pct')}% | "
+                f"+{c.get('traffic_change_pct')}% | {c.get('trees_count', 0)} |"
+                for c in candidates
+            )
+            reply = (
+                f"### Candidate Trade-off Comparison — {active_region}\n\n"
+                f"| Design Option | Cost | Heat Relief | Flood Risk | Traffic | Trees |\n"
+                f"| :--- | :---: | :---: | :---: | :---: | :---: |\n"
+                f"{table_rows}\n\n"
+                f"**Recommended:** {recommended.get('design_title') if recommended else candidates[0].get('design_title')} "
+                f"delivers the highest composite multi-objective score within the Rs. {active_budget} Cr budget."
+            )
+            suggested_followups = [
+                "Draft a municipal approval note for the recommended design",
+                "Show applicable PCMC climate rules",
             ]
 
         else:
-            # General Decision Assessment
-            flood_impact = min(94, round(58 + (active_budget / 50) * 22))
-            gw_impact = round(45 + (18 if active_budget > 30 else 5))
-            heat_impact = f"{(1.2 + (active_budget / 50) * 0.5):.1f}"
-
-            reply = self._generate_assessment_reply(
-                active_region, active_budget, flood_impact, gw_impact, heat_impact, sq.problem_type.value
-            )
+            if recommended:
+                reply = (
+                    f"### Decision Summary — {active_region}\n\n"
+                    f"For the active **{str(parsed_proj.get('project_type', 'infrastructure')).replace('_', ' ')}** "
+                    f"request (budget Rs. {active_budget} Cr), **{recommended.get('design_title')}** is top-ranked at "
+                    f"**Rs. {recommended.get('estimated_cost_crores')} Cr**:\n"
+                    f"- **Surface Cooling:** -{recommended.get('heat_reduction_c')}°C ({recommended.get('trees_count', 0)} trees)\n"
+                    f"- **Flood Risk Change:** {recommended.get('flood_risk_change_pct')}%\n"
+                    f"- **Traffic Capacity:** +{recommended.get('traffic_change_pct')}%\n"
+                    f"- **Live PostGIS Context:** {sensor_lines}"
+                )
+            else:
+                latest = db_ctx.get("latest_project")
+                latest_note = (
+                    f"Latest stored project: **{latest['location_description']}** ({latest['project_type']}, "
+                    f"Rs. {latest['budget_crores']} Cr, status: `{latest['status']}`)."
+                    if latest
+                    else "No project requests have been analyzed yet."
+                )
+                reply = (
+                    f"### PCMC Climate Intelligence Status\n\n"
+                    f"{latest_note}\n\n"
+                    f"**Live PostGIS Telemetry:** {sensor_lines}"
+                )
             suggested_followups = [
-                "Compare Conventional Drainage vs Integrated Sponge City",
-                "Draft an official resolution note for the Commissioner",
-                "What files are indexed in our municipal repository?",
+                "Compare candidate designs for the active project",
+                "Summarize live PostGIS sensor telemetry",
+                "Show applicable PCMC climate rules",
             ]
 
         return ChatDecisionResponse(
@@ -126,86 +313,8 @@ class ChatDecisionService:
                 "detected_budget": sq.budget,
                 "priorities": sq.priorities,
             },
-            metrics=metrics,
             suggested_followups=suggested_followups,
             region=active_region,
             budget=active_budget,
             timestamp=now_iso,
-        )
-
-    def _generate_files_reply(self, region: str, budget: float, files: List[str], count: int) -> str:
-        files_list = "\n".join(f"{i + 1}. **{f}**" for i, f in enumerate(files[:5]))
-        return (
-            f"### 📁 Municipal Document Repository Status ({region})\n\n"
-            f"We have **{max(count, len(files))} active environmental documents & spatial datasets** indexed:\n"
-            f"{files_list}\n\n"
-            f"**Key Ingestion Capabilities (ML Pipeline):**\n"
-            f"- **Spatial GeoJSON/KML:** Ingested into PostGIS spatial layers to delineate natural watershed slopes and flood inundation zones.\n"
-            f"- **Hydrological & AQI CSVs:** Telemetry feeds continuously calibrate local precipitation and river stage response functions.\n"
-            f"- **Policy & Budget Files:** Used to enforce fiscal limits (Current benchmark: **Rs. {budget} Crore**) and departmental mandates.\n\n"
-            f"You can upload additional DPRs, sensor feeds, or shapefiles using the **Document Ingestion** section."
-        )
-
-    def _generate_resolution_reply(self, region: str, budget: float) -> str:
-        alloc_cost = min(budget, 35.0)
-        return (
-            f"### 🏛️ Executive Resolution Note for Municipal Authority\n\n"
-            f"**Subject:** Approval of Integrated Multi-Hazard Climate Resilience Package for **{region}**  \n"
-            f"**Estimated Fiscal Allocation:** Rs. {alloc_cost:.1f} Crore (Within current Rs. {budget} Cr envelope)  \n"
-            f"**Target Timeline:** 14 Months  \n\n"
-            f"---\n\n"
-            f"#### 1. Executive Summary & Problem Context\n"
-            f"Traditional single-discipline drainage works expand concrete culverts to flush storm runoff rapidly. "
-            f"However, empirical telemetry demonstrates this creates severe negative externalities: "
-            f"**downstream surge acceleration** and a **15% deficit in summer groundwater recharge**.\n\n"
-            f"#### 2. Recommended Pareto-Optimal Strategy (Option D)\n"
-            f"The ML Decision Engine evaluated competing alternatives across resilience, capital cost, aquifer recharge, and urban heat:\n"
-            f"- **Hybrid Infrastructure:** 60% nature-based retention (riparian wetland restoration + permeable bioswales) "
-            f"paired with targeted sensor-monitored drain maintenance.\n"
-            f"- **Flood Risk Reduction:** **79% containment** during 100-year cloudburst events.\n"
-            f"- **Groundwater Infiltration:** **+64% annual aquifer replenishment**, directly offsetting tanker dependence during pre-monsoon heat waves.\n"
-            f"- **Fiscal Efficiency:** Conserves **Rs. 13-15 Crore** compared to conventional full concrete channelization (Rs. 48 Cr vs Rs. 35 Cr).\n\n"
-            f"#### 3. Inter-Departmental Implementation Matrix\n"
-            f"- **City Engineering / Stormwater Dept:** Retrofit 12 primary culverts and roadside bioswales.\n"
-            f"- **Environment & Parks Dept:** Demarcate and restore 4 riverside retention zones.\n"
-            f"- **Finance Dept:** Phased disbursement over 3 fiscal quarters with telemetry-based milestone verification."
-        )
-
-    def _generate_tradeoff_reply(self, region: str, budget: float) -> str:
-        return (
-            f"### ⚖️ Cross-System Trade-Off Analysis: Conventional Drainage vs Integrated Resilience\n\n"
-            f"When evaluating climate interventions for **{region}**, single-variable decisions often hide costly second-order penalties:\n\n"
-            f"| Performance Metric | Option A: Conventional Heavy Drainage | Option D: Integrated Climate Resilience | Strategic Trade-Off Analysis |\n"
-            f"| :--- | :---: | :---: | :--- |\n"
-            f"| **Capital Expenditure** | **Rs. 48.0 Cr** (96% budget) | **Rs. 35.0 Cr** (70% budget) | **Saves Rs. 13 Cr** for municipal contingencies |\n"
-            f"| **Peak Flood Containment** | **82%** | **79%** | Virtually identical flood safety (-3% delta) |\n"
-            f"| **Aquifer Recharge** | **-15% (Aquifer degradation)** | **+65% (Replenished table)** | **+80% Net Advantage** for summer water security |\n"
-            f"| **Microclimate Cooling** | **0.1°C** (Negligible) | **1.6°C** (Significant) | Vegetated surfaces counteract urban heat islands |\n"
-            f"| **Implementation Period** | 18 Months | 14 Months | Faster phased delivery with lower public disruption |\n\n"
-            f"**Core Decision Insight:**\n"
-            f"Option A solves one symptom (water on the road) by transferring the problem downstream and aggravating drought months. "
-            f"Option D preserves flood containment while converting excess stormwater into an aquifer asset."
-        )
-
-    def _generate_assessment_reply(
-        self, region: str, budget: float, flood: int, gw: int, heat: str, problem_type: str
-    ) -> str:
-        alloc_cost = min(budget, 35.0)
-        return (
-            f"### 🌐 Decision Intelligence Assessment for **{region}**\n\n"
-            f"**Context:** Municipal Climate Resilience Simulation under **Rs. {budget} Crore** Fiscal Budget  \n"
-            f"**Detected Primary Challenge:** {problem_type.replace('_', ' ').title()} · Groundwater Deficit · Urban Heat Island  \n\n"
-            f"#### 1. AI Decision Summary\n"
-            f"Based on regional topography and rainfall records, an integrated hybrid strategy achieves the highest Pareto efficiency:\n"
-            f"- **Projected Flood Risk Reduction:** **{flood}%** peak surge mitigation\n"
-            f"- **Projected Groundwater Infiltration:** **+{gw}%** annual aquifer recharge\n"
-            f"- **Projected Urban Heat Island Cooling:** **-{heat}°C** localized surface temperature drop\n"
-            f"- **Optimal Budget Allocation:** Rs. {alloc_cost:.1f} Cr deployed across sponge retention, permeable pavement, and smart drainage telemetry.\n\n"
-            f"#### 2. Key Actionable Interventions\n"
-            f"1. **Nature-Based Retention Swales:** Create decentralized flood retention ponds along natural drainage slopes to absorb first-flush runoff.\n"
-            f"2. **Permeable Public Corridors:** Mandate porous paving across municipal parking zones, pedestrian pathways, and institutional campuses.\n"
-            f"3. **Smart Sensor Telemetry:** Deploy continuous ultrasonic water-level gauges and rain gauges at critical culvert junctions for early warning.\n\n"
-            f"#### 3. Operational Recommendations\n"
-            f"You can customize the simulation parameters (budget, target timeline, and hazard priorities) in the **Scenario Simulator** "
-            f"or upload regional GIS data in **Document Ingestion** to recalculate localized risk scores."
         )

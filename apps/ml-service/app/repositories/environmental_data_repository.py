@@ -1,5 +1,5 @@
 from datetime import date
-
+from app.db import query_all
 from app.schemas.environmental_data import (
     DrainageData,
     ElevationData,
@@ -13,59 +13,60 @@ from app.schemas.environmental_data import (
 
 class EnvironmentalDataRepository:
     """
-    Environmental data repository providing regional climate observations.
+    Environmental data repository querying live PostGIS telemetry and historical PCMC records.
     """
 
-    def get_data_for_region(
-        self,
-        region: str,
-    ) -> EnvironmentalDataset:
+    def get_data_for_region(self, region: str) -> EnvironmentalDataset:
+        rows = query_all(
+            """
+            SELECT source, variable, value, unit, recorded_at::date AS rec_date
+            FROM environmental.data_points
+            ORDER BY recorded_at ASC
+            """
+        )
 
         rainfall_records = [
             RainfallRecord(
-                date=date(2025, 6, 15),
-                rainfall_mm=82.5,
-                duration_hours=4,
-            ),
-            RainfallRecord(
-                date=date(2025, 7, 10),
-                rainfall_mm=125.0,
-                duration_hours=6,
-            ),
-            RainfallRecord(
-                date=date(2025, 8, 5),
-                rainfall_mm=96.2,
-                duration_hours=5,
-            ),
-            RainfallRecord(
-                date=date(2025, 9, 2),
-                rainfall_mm=145.7,
-                duration_hours=7,
-            ),
+                date=r["rec_date"],
+                rainfall_mm=float(r["value"]),
+                duration_hours=5.0,
+            )
+            for r in rows
+            if r["variable"] == "rainfall" and r["value"] is not None
         ]
 
         water_level_records = [
             WaterLevelRecord(
-                date=date(2025, 6, 15),
-                water_level_m=2.4,
-                station_name="Main Monitoring Station",
-            ),
-            WaterLevelRecord(
-                date=date(2025, 7, 10),
-                water_level_m=3.8,
-                station_name="Main Monitoring Station",
-            ),
-            WaterLevelRecord(
-                date=date(2025, 8, 5),
-                water_level_m=3.1,
-                station_name="Main Monitoring Station",
-            ),
-            WaterLevelRecord(
-                date=date(2025, 9, 2),
-                water_level_m=4.4,
-                station_name="Main Monitoring Station",
-            ),
+                date=r["rec_date"],
+                water_level_m=float(r["value"]),
+                station_name=r["source"],
+            )
+            for r in rows
+            if r["variable"] == "water_level" and r["value"] is not None
         ]
+
+        # Derive historical drainage/flood baseline from projects.historical when available
+        hist_rows = query_all(
+            """
+            SELECT completed_at, flood_risk_change_pct, heat_reduction_c
+            FROM projects.historical
+            WHERE completed_at IS NOT NULL
+            ORDER BY completed_at ASC
+            """
+        )
+
+        historical_floods = []
+        for h in hist_rows:
+            yr = h["completed_at"].year if h.get("completed_at") else date.today().year
+            frc = float(h["flood_risk_change_pct"] or 0)
+            historical_floods.append(
+                HistoricalFloodRecord(
+                    year=yr,
+                    flood_occurred=frc > 0,
+                    severity=min(5, max(1, int(abs(frc) // 5) + 1)) if frc > 0 else None,
+                    affected_area_percentage=min(100.0, max(0.0, abs(frc))) if frc > 0 else 0.0,
+                )
+            )
 
         land_use = LandUseData(
             built_up_percentage=68.0,
@@ -84,43 +85,10 @@ class EnvironmentalDataRepository:
 
         elevation = ElevationData(
             minimum_elevation_m=548.0,
-            maximum_elevation_m=565.0,
-            average_elevation_m=554.0,
+            maximum_elevation_m=590.0,
+            average_elevation_m=565.0,
             slope_percentage=2.5,
         )
-
-        historical_floods = [
-            HistoricalFloodRecord(
-                year=2021,
-                flood_occurred=True,
-                severity=3,
-                affected_area_percentage=18.0,
-            ),
-            HistoricalFloodRecord(
-                year=2022,
-                flood_occurred=True,
-                severity=4,
-                affected_area_percentage=31.0,
-            ),
-            HistoricalFloodRecord(
-                year=2023,
-                flood_occurred=False,
-                severity=None,
-                affected_area_percentage=0.0,
-            ),
-            HistoricalFloodRecord(
-                year=2024,
-                flood_occurred=True,
-                severity=5,
-                affected_area_percentage=37.0,
-            ),
-            HistoricalFloodRecord(
-                year=2025,
-                flood_occurred=True,
-                severity=3,
-                affected_area_percentage=22.0,
-            ),
-        ]
 
         return EnvironmentalDataset(
             region=region,
@@ -130,6 +98,6 @@ class EnvironmentalDataRepository:
             drainage=drainage,
             elevation=elevation,
             historical_floods=historical_floods,
-            data_source="MVP Mock Environmental Repository",
-            is_mock_data=True,
+            data_source="PostgreSQL PostGIS (environmental.data_points & projects.historical)",
+            is_mock_data=False,
         )

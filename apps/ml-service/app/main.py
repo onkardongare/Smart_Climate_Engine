@@ -47,3 +47,6 @@ app.include_router(environmental_analysis_router)
 app.include_router(risk_analysis_router)
 app.include_router(scenario_engine_router)
 app.include_router(optimization_router)
+
+from app.api.routes.pcmc_infra import router as pcmc_infra_router
+app.include_router(pcmc_infra_router)

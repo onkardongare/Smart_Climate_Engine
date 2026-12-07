@@ -1,54 +1,52 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import { Send, Copy, Check, RefreshCw, MessageSquare, RotateCcw } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { climateApi } from "../lib/api";
 import type { ChatMessage } from "../lib/types";
+import type { AnalysisResult } from "../lib/infra-api";
 
 interface OfficialChatProps {
-  selectedRegion: string;
-  onNavigateToTab?: (tab: string) => void;
+  activeProject?: AnalysisResult | null;
+  initialPrompt?: string | null;
+  onClearInitialPrompt?: () => void;
 }
 
-const INITIAL_MESSAGES: ChatMessage[] = [
-  {
-    id: "msg-welcome",
-    role: "assistant",
-    content: `### 🏛️ Municipal Climate Decision Assistant
+const WELCOME_MESSAGE: ChatMessage = {
+  id: "msg-welcome",
+  role: "assistant",
+  content:
+    "Ask about the active project candidates, live PostGIS environmental telemetry, PCMC climate rules, or municipal approval notes.",
+  timestamp: "",
+  suggestedFollowups: [
+    "Compare candidate designs for the active project",
+    "Summarize live PostGIS sensor telemetry",
+    "Show applicable PCMC climate rules",
+  ],
+};
 
-Welcome. I am ready to evaluate climate interventions, cross-hazard trade-offs, and fiscal allocations for your municipality.
-
-**Common Official Planning Queries:**
-- Compare flood containment and aquifer recharge between Option A (Heavy Drainage) and Option D (Integrated Sponge City).
-- Draft a formal resolution note for the Municipal Council for a Rs. 35 Crore resilience package.
-- What environmental master plans and GeoJSON datasets are currently indexed in our repository?
-- Evaluate the cost-benefit trade-offs of roadside bioswales vs deep concrete storm sewers.
-
-Select a quick question below or type your inquiry in plain English to begin.`,
-    timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-    suggestedFollowups: [
-      "Compare Heavy Drainage vs Sponge City",
-      "Draft an official resolution note for the Commissioner",
-      "What files are indexed in our municipal repository?",
-    ],
-  },
-];
-
-export function OfficialChat({ selectedRegion, onNavigateToTab }: OfficialChatProps) {
-  const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
+export function OfficialChat({
+  activeProject,
+  initialPrompt,
+  onClearInitialPrompt,
+}: OfficialChatProps) {
+  const [messages, setMessages] = useState<ChatMessage[]>([WELCOME_MESSAGE]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [budgetCr, setBudgetCr] = useState<number>(50);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const activeRegion =
+    activeProject?.parsed_request?.location_description || "PCMC Municipal Area, Pune";
+  const activeBudget = activeProject?.parsed_request?.budget_crores || 25;
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isLoading]);
 
-  const handleSendMessage = async (textToSend?: string) => {
+  const sendMessage = useCallback(async (textToSend?: string) => {
     const query = (textToSend || input).trim();
     if (!query || isLoading) return;
 
@@ -72,208 +70,120 @@ export function OfficialChat({ selectedRegion, onNavigateToTab }: OfficialChatPr
       const res = await climateApi.sendChatMessage(
         query,
         historyPayload,
-        selectedRegion,
-        budgetCr,
-        ["flood", "groundwater", "heat", "cost"]
+        activeRegion,
+        activeBudget,
+        ["flood", "heat", "traffic", "cost"],
+        activeProject ? (activeProject as unknown as Record<string, unknown>) : undefined,
       );
 
-      const assistantMessage: ChatMessage = {
-        id: `ast-${Date.now()}`,
-        role: "assistant",
-        content: res.data?.reply || res.reply || "Analysis completed based on municipal environmental baseline.",
-        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-        suggestedFollowups: res.data?.suggestedFollowups || res.suggestedFollowups || [],
-        metrics: res.data?.metrics || res.metrics,
-      };
-
-      setMessages((prev) => [...prev, assistantMessage]);
-    } catch (err: any) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `ast-${Date.now()}`,
+          role: "assistant",
+          content: res.reply,
+          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+          suggestedFollowups: res.suggestedFollowups || [],
+        },
+      ]);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to reach Assistant service.";
       setMessages((prev) => [
         ...prev,
         {
           id: `err-${Date.now()}`,
           role: "assistant",
-          content: `Unable to complete query via Express backend: ${err.message}. Please check if the API Gateway is online.`,
+          content: `Error: ${msg}`,
           timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         },
       ]);
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [input, isLoading, messages, activeRegion, activeBudget, activeProject]);
+
+  // Handle prompt forwarded from Compare / Simulate tabs
+  useEffect(() => {
+    if (initialPrompt && initialPrompt.trim()) {
+      const prompt = initialPrompt;
+      const timer = setTimeout(() => {
+        onClearInitialPrompt?.();
+        void sendMessage(prompt);
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+  }, [initialPrompt, onClearInitialPrompt, sendMessage]);
 
   const handleCopy = (content: string, id: string) => {
     navigator.clipboard.writeText(content);
     setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
+    setTimeout(() => setCopiedId(null), 1800);
   };
 
   return (
-    <div className="flex flex-col h-[760px] bg-notion-sidebar border border-notion-border rounded-xl overflow-hidden shadow-md">
-      {/* Chat Header */}
-      <div className="p-4 sm:p-5 bg-notion-bg border-b border-notion-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <div className="flex items-center space-x-2.5">
-            <h2 className="text-lg sm:text-xl font-bold text-notion-text flex items-center space-x-2">
-              <MessageSquare className="w-5 h-5 text-emerald-500" />
-              <span>AI Decision Planning Assistant</span>
-            </h2>
-            <span className="text-xs sm:text-sm px-2.5 py-0.5 rounded bg-notion-sidebar text-notion-secondary border border-notion-border font-medium">
-              {selectedRegion}
-            </span>
-          </div>
-          <p className="text-sm text-notion-secondary mt-1">
-            Ask climate scenario questions, compare intervention options, or draft executive council resolutions
-          </p>
+    <div className="flex flex-col h-[680px] bg-notion-sidebar border border-notion-border rounded-xl overflow-hidden">
+      {/* Header */}
+      <div className="px-5 py-3.5 bg-notion-bg border-b border-notion-border flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2 min-w-0">
+          <MessageSquare className="w-4 h-4 text-emerald-400 shrink-0" />
+          <h1 className="text-sm sm:text-base font-semibold text-notion-text truncate">
+            Decision Assistant
+          </h1>
+          <span className="hidden sm:inline text-xs text-notion-secondary truncate">
+            · {activeRegion} (Rs. {activeBudget} Cr)
+          </span>
         </div>
 
-        <div className="flex items-center space-x-3">
-          {/* Budget Adjustment Control */}
-          <div className="flex items-center space-x-2 bg-notion-sidebar px-3 py-2 rounded-lg border border-notion-border">
-            <label className="text-xs sm:text-sm text-notion-text font-medium whitespace-nowrap">
-              Planning Budget:
-            </label>
-            <input
-              type="number"
-              min={5}
-              max={500}
-              value={budgetCr}
-              onChange={(e) => setBudgetCr(Number(e.target.value) || 50)}
-              className="w-20 bg-notion-bg border border-notion-border rounded px-2.5 py-1 text-sm sm:text-base text-emerald-500 font-mono font-bold text-right"
-            />
-            <span className="text-xs sm:text-sm text-notion-secondary font-medium">Cr (INR)</span>
-          </div>
-
-          {/* Reset Conversation Button */}
-          <button
-            onClick={() => setMessages(INITIAL_MESSAGES)}
-            title="Reset to initial welcome message"
-            className="flex items-center space-x-1.5 px-3 py-2 bg-notion-sidebar hover:bg-notion-hover border border-notion-border text-notion-secondary hover:text-notion-text rounded-lg text-xs sm:text-sm transition-colors cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Reset</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setMessages([WELCOME_MESSAGE])}
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-notion-sidebar hover:bg-notion-hover border border-notion-border text-notion-secondary hover:text-notion-text rounded-lg text-xs transition-colors cursor-pointer"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>Reset</span>
+        </button>
       </div>
 
-      {/* Messages Scroll Area */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+      {/* Messages */}
+      <div className="flex-1 overflow-y-auto p-5 space-y-4">
         {messages.map((m) => {
           const isUser = m.role === "user";
           return (
             <div
               key={m.id}
-              className={`flex flex-col ${isUser ? "items-end" : "items-start"} max-w-4xl mx-auto`}
+              className={`flex flex-col ${isUser ? "items-end" : "items-start"} max-w-3xl mx-auto`}
             >
-              <div className="flex items-center space-x-2 mb-1 px-1">
-                <span className="text-xs font-semibold text-notion-secondary">
-                  {isUser ? "Municipal Official" : "Climate Decision Engine"}
-                </span>
-                <span className="text-xs text-notion-secondary/70">{m.timestamp}</span>
-              </div>
-
               <div
-                className={`p-4 sm:p-5 rounded-xl text-sm leading-relaxed max-w-3xl shadow-sm ${
+                className={`p-4 rounded-xl text-sm leading-relaxed max-w-2xl ${
                   isUser
                     ? "bg-emerald-500/15 text-notion-text border border-emerald-500/30"
                     : "bg-notion-bg text-notion-text border border-notion-border"
                 }`}
               >
-                {/* Message Body */}
                 {isUser ? (
-                  <div className="whitespace-pre-wrap font-sans text-sm sm:text-[15px] leading-relaxed">
-                    {m.content}
-                  </div>
+                  <div className="whitespace-pre-wrap">{m.content}</div>
                 ) : (
-                  <div className="text-sm sm:text-[15px] leading-relaxed font-sans space-y-2">
+                  <div className="space-y-2">
                     <ReactMarkdown
                       remarkPlugins={[remarkGfm]}
                       components={{
-                        h1: ({ children }) => (
-                          <h1 className="text-base sm:text-lg font-bold text-notion-text mt-3 mb-2 pb-1.5 border-b border-notion-border">
-                            {children}
-                          </h1>
-                        ),
-                        h2: ({ children }) => (
-                          <h2 className="text-sm sm:text-base font-bold text-notion-text mt-2.5 mb-1.5">
-                            {children}
-                          </h2>
-                        ),
                         h3: ({ children }) => (
-                          <h3 className="text-sm sm:text-base font-bold text-emerald-500 mt-2.5 mb-1 flex items-center gap-1.5">
-                            {children}
-                          </h3>
+                          <h3 className="text-sm font-semibold text-emerald-400 mb-1.5">{children}</h3>
                         ),
-                        h4: ({ children }) => (
-                          <h4 className="text-xs sm:text-sm font-semibold text-notion-text mt-2 mb-1">
-                            {children}
-                          </h4>
-                        ),
-                        p: ({ children }) => (
-                          <p className="mb-2.5 leading-relaxed text-notion-text last:mb-0">
-                            {children}
-                          </p>
-                        ),
-                        strong: ({ children }) => (
-                          <strong className="font-semibold text-notion-text">
-                            {children}
-                          </strong>
-                        ),
-                        ul: ({ children }) => (
-                          <ul className="list-disc list-outside pl-5 space-y-1.5 mb-3 text-notion-text">
-                            {children}
-                          </ul>
-                        ),
-                        ol: ({ children }) => (
-                          <ol className="list-decimal list-outside pl-5 space-y-1.5 mb-3 text-notion-text">
-                            {children}
-                          </ol>
-                        ),
-                        li: ({ children }) => (
-                          <li className="leading-relaxed">
-                            {children}
-                          </li>
-                        ),
+                        p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
+                        ul: ({ children }) => <ul className="list-disc pl-5 space-y-1 mb-2">{children}</ul>,
+                        ol: ({ children }) => <ol className="list-decimal pl-5 space-y-1 mb-2">{children}</ol>,
                         table: ({ children }) => (
-                          <div className="overflow-x-auto my-3 rounded-lg border border-notion-border">
-                            <table className="w-full text-left text-xs sm:text-sm border-collapse">
-                              {children}
-                            </table>
+                          <div className="overflow-x-auto my-2 rounded-lg border border-notion-border">
+                            <table className="w-full text-left text-xs border-collapse">{children}</table>
                           </div>
                         ),
                         thead: ({ children }) => (
-                          <thead className="bg-notion-sidebar text-notion-text border-b border-notion-border">
-                            {children}
-                          </thead>
+                          <thead className="bg-notion-sidebar border-b border-notion-border">{children}</thead>
                         ),
-                        tbody: ({ children }) => (
-                          <tbody className="divide-y divide-notion-border bg-notion-bg">
-                            {children}
-                          </tbody>
-                        ),
-                        tr: ({ children }) => (
-                          <tr className="hover:bg-notion-hover/50 transition-colors">
-                            {children}
-                          </tr>
-                        ),
-                        th: ({ children }) => (
-                          <th className="px-3.5 py-2 font-semibold text-notion-text text-xs uppercase tracking-wider">
-                            {children}
-                          </th>
-                        ),
-                        td: ({ children }) => (
-                          <td className="px-3.5 py-2 text-notion-text text-xs sm:text-sm">
-                            {children}
-                          </td>
-                        ),
-                        hr: () => (
-                          <hr className="border-notion-border my-3" />
-                        ),
-                        code: ({ children }) => (
-                          <code className="bg-notion-hover text-emerald-500 px-1.5 py-0.5 rounded font-mono text-xs">
-                            {children}
-                          </code>
-                        ),
+                        tbody: ({ children }) => <tbody className="divide-y divide-notion-border">{children}</tbody>,
+                        th: ({ children }) => <th className="px-3 py-1.5 font-medium">{children}</th>,
+                        td: ({ children }) => <td className="px-3 py-1.5">{children}</td>,
                       }}
                     >
                       {m.content}
@@ -281,75 +191,40 @@ export function OfficialChat({ selectedRegion, onNavigateToTab }: OfficialChatPr
                   </div>
                 )}
 
-                {/* Optional Metric Summary Card */}
-                {m.metrics && (
-                  <div className="mt-4 p-3 rounded-lg bg-notion-sidebar border border-notion-border grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-                    <div>
-                      <span className="text-xs text-notion-secondary block mb-0.5">Option A Capex</span>
-                      <strong className="text-sm font-bold text-notion-text">{m.metrics.optionA_cost}</strong>
-                    </div>
-                    <div>
-                      <span className="text-xs text-notion-secondary block mb-0.5">Option D Capex</span>
-                      <strong className="text-sm font-bold text-emerald-500">{m.metrics.optionD_cost}</strong>
-                    </div>
-                    <div>
-                      <span className="text-xs text-notion-secondary block mb-0.5">Groundwater Delta</span>
-                      <strong className="text-sm font-bold text-cyan-500">{m.metrics.optionD_gw}</strong>
-                    </div>
-                    <div>
-                      <span className="text-xs text-notion-secondary block mb-0.5">Fiscal Savings</span>
-                      <strong className="text-sm font-bold text-emerald-500">{m.metrics.savings}</strong>
-                    </div>
+                {!isUser && m.suggestedFollowups && m.suggestedFollowups.length > 0 && (
+                  <div className="mt-3 pt-3 border-t border-notion-border flex flex-wrap gap-1.5">
+                    {m.suggestedFollowups.map((f, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => sendMessage(f)}
+                        className="px-2.5 py-1 rounded-md bg-notion-sidebar hover:bg-notion-hover text-xs text-notion-secondary hover:text-notion-text border border-notion-border transition-colors cursor-pointer"
+                      >
+                        {f}
+                      </button>
+                    ))}
                   </div>
                 )}
 
-                {/* Follow-up Prompts */}
-                {m.suggestedFollowups && m.suggestedFollowups.length > 0 && !isUser && (
-                  <div className="mt-4 pt-3.5 border-t border-notion-border">
-                    <span className="text-xs font-semibold text-notion-secondary block mb-2">
-                      Suggested Follow-up Questions:
-                    </span>
-                    <div className="flex flex-wrap gap-2">
-                      {m.suggestedFollowups.map((f, i) => (
-                        <button
-                          key={i}
-                          onClick={() => handleSendMessage(f)}
-                          className="px-3 py-1.5 rounded-lg bg-notion-sidebar hover:bg-notion-hover text-xs sm:text-sm text-notion-text border border-notion-border transition-colors text-left cursor-pointer"
-                        >
-                          {f}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Action Bar */}
-                {!isUser && (
-                  <div className="mt-3 pt-2.5 border-t border-notion-border flex items-center justify-between text-xs text-notion-secondary">
+                {!isUser && m.id !== "msg-welcome" && (
+                  <div className="mt-2.5 pt-2 border-t border-notion-border flex justify-end">
                     <button
+                      type="button"
                       onClick={() => handleCopy(m.content, m.id)}
-                      className="flex items-center space-x-1.5 hover:text-notion-text cursor-pointer"
+                      className="flex items-center gap-1 text-[11px] text-notion-secondary hover:text-notion-text cursor-pointer"
                     >
                       {copiedId === m.id ? (
                         <>
-                          <Check className="w-3.5 h-3.5 text-emerald-500" />
-                          <span className="text-emerald-500 font-medium">Copied to Clipboard</span>
+                          <Check className="w-3 h-3 text-emerald-400" />
+                          <span className="text-emerald-400">Copied</span>
                         </>
                       ) : (
                         <>
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>Copy Response</span>
+                          <Copy className="w-3 h-3" />
+                          <span>Copy</span>
                         </>
                       )}
                     </button>
-                    {onNavigateToTab && (
-                      <button
-                        onClick={() => onNavigateToTab("simulator")}
-                        className="hover:text-emerald-500 underline cursor-pointer"
-                      >
-                        Adjust in Scenario Simulator →
-                      </button>
-                    )}
                   </div>
                 )}
               </div>
@@ -358,58 +233,38 @@ export function OfficialChat({ selectedRegion, onNavigateToTab }: OfficialChatPr
         })}
 
         {isLoading && (
-          <div className="flex items-center space-x-2 text-sm text-notion-secondary p-3">
-            <RefreshCw className="w-4 h-4 animate-spin text-emerald-500" />
-            <span>Consulting climate decision models...</span>
+          <div className="flex items-center gap-2 text-xs text-notion-secondary max-w-3xl mx-auto">
+            <RefreshCw className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+            <span>Querying decision engine...</span>
           </div>
         )}
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Input Form & Quick Prompt Actions */}
-      <div className="p-4 sm:p-5 bg-notion-bg border-t border-notion-border space-y-3">
-        {/* Quick Suggestion Chips */}
-        <div className="max-w-4xl mx-auto flex items-center space-x-2 overflow-x-auto pb-1 text-xs sm:text-sm">
-          <span className="text-notion-secondary font-medium whitespace-nowrap">Suggested Prompts:</span>
-          {[
-            "Compare Heavy Drainage (Option A) vs Sponge City (Option D)",
-            `Draft a council resolution for Rs. ${budgetCr} Cr climate package`,
-            "What files and GIS layers are indexed in the repository?",
-            "What is the aquifer recharge gain under Option D?",
-          ].map((prompt, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => handleSendMessage(prompt)}
-              className="px-3 py-1.5 rounded-lg bg-notion-sidebar hover:bg-notion-hover text-notion-text hover:text-emerald-500 border border-notion-border whitespace-nowrap transition-colors cursor-pointer text-xs sm:text-sm shrink-0"
-            >
-              {prompt}
-            </button>
-          ))}
-        </div>
-
+      {/* Input */}
+      <div className="p-4 bg-notion-bg border-t border-notion-border">
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            handleSendMessage();
+            sendMessage();
           }}
-          className="flex items-center space-x-3 max-w-4xl mx-auto"
+          className="flex items-center gap-2.5 max-w-3xl mx-auto"
         >
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={`Ask any climate scenario question for ${selectedRegion} (or click a prompt above)...`}
+            placeholder={`Ask about ${activeRegion}, telemetry, rules, or approval notes...`}
             disabled={isLoading}
-            className="flex-1 bg-notion-sidebar border border-notion-border rounded-lg px-4 py-3.5 text-base text-notion-text placeholder-notion-secondary focus:outline-none focus:border-emerald-500 shadow-inner"
+            className="flex-1 bg-notion-sidebar border border-notion-border rounded-lg px-3.5 py-2.5 text-sm text-notion-text placeholder-notion-secondary focus:outline-none focus:border-emerald-500"
           />
           <button
             type="submit"
             disabled={isLoading || !input.trim()}
-            className="px-6 py-3.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold rounded-lg text-base flex items-center space-x-2 transition-colors cursor-pointer shrink-0 shadow-sm"
+            className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-medium rounded-lg text-sm flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
           >
             <span>Send</span>
-            <Send className="w-4 h-4" />
+            <Send className="w-3.5 h-3.5" />
           </button>
         </form>
       </div>

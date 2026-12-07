@@ -19,81 +19,56 @@ import {
 import { upload, uploadFile, listFiles, deleteFile } from "../controllers/files.controller.js";
 import { handleChatMessage } from "../controllers/chat.controller.js";
 import { env } from "../config/env.js";
+import { pool } from "../db/pool.js";
+import { AppError } from "../middleware/errorHandler.js";
+import {
+  analyzeInfraRequest,
+  parseInfraRequest,
+  simulateInfra,
+  getTreeSpecies,
+  getClimateRules,
+  listInfraRequests,
+  getInfraRequest,
+  approveInfraRequest,
+  listHistoricalProjects,
+} from "../controllers/infra.controller.js";
 
 const router = Router();
 
 // ---- Health Check ----
 router.get("/health", getHealth);
 
-// ---- Municipal Regions Registry ----
-router.get("/api/v1/regions", (_req: Request, res: Response) => {
+// ---- Municipal Regions Registry (DB-derived) ----
+router.get("/api/v1/regions", async (_req: Request, res: Response) => {
+  const [sensorCount, histCount] = await Promise.all([
+    pool.query("SELECT COUNT(*)::int AS cnt FROM environmental.data_points"),
+    pool.query("SELECT COUNT(*)::int AS cnt FROM projects.historical"),
+  ]);
+
   res.json({
     success: true,
     data: [
       {
         id: "pune-pcmc",
-        name: "Pune & PCMC Metropolitan Area",
+        name: "PCMC Municipal Area, Pune",
         state: "Maharashtra",
-        basin: "Mula-Mutha-Pavana Basin",
-        primary_hazards: ["Urban Flash Flooding", "Groundwater Depletion", "Urban Heat Island"],
+        basin: "Pavana-Mula-Indrayani Basin",
+        primary_hazards: ["Urban Flash Flooding", "Urban Heat Island", "Groundwater Depletion"],
         budget_benchmark_crores: 50,
         baseline_rainfall_annual_mm: 1250,
-      },
-      {
-        id: "mumbai-mmr",
-        name: "Mumbai Metropolitan Region (MMR)",
-        state: "Maharashtra",
-        basin: "Mithi River & Coastal Estuary",
-        primary_hazards: ["Coastal Storm Surge", "High-Tide Inundation", "Drainage Choke"],
-        budget_benchmark_crores: 120,
-        baseline_rainfall_annual_mm: 2420,
-      },
-      {
-        id: "delhi-ncr",
-        name: "Delhi National Capital Region",
-        state: "Delhi NCR",
-        basin: "Yamuna Floodplain Corridor",
-        primary_hazards: ["Extreme Heat Island (45°C+)", "Severe Winter AQI", "Floodplain Encroachment"],
-        budget_benchmark_crores: 90,
-        baseline_rainfall_annual_mm: 790,
-      },
-      {
-        id: "bengaluru-urban",
-        name: "Bengaluru Urban District",
-        state: "Karnataka",
-        basin: "Vrishabhavathi & Dakshina Pinakini",
-        primary_hazards: ["Lake Encroachment & Overflow", "Rapid Aquifer Depletion", "Urban Runoff"],
-        budget_benchmark_crores: 65,
-        baseline_rainfall_annual_mm: 970,
-      },
-      {
-        id: "chennai-corp",
-        name: "Greater Chennai Corporation",
-        state: "Tamil Nadu",
-        basin: "Adyar & Cooum River Basins",
-        primary_hazards: ["Northeast Monsoon Deluge", "Saline Intrusion in Coastal Aquifers", "Cyclone Inundation"],
-        budget_benchmark_crores: 80,
-        baseline_rainfall_annual_mm: 1400,
-      },
-      {
-        id: "custom-region",
-        name: "Custom Regional Municipality / District",
-        state: "Custom / Pan-India",
-        basin: "Custom Catchment Area",
-        primary_hazards: ["Multi-Hazard Climate Vulnerability"],
-        budget_benchmark_crores: 40,
-        baseline_rainfall_annual_mm: 1100,
+        active_sensors: sensorCount.rows[0]?.cnt ?? 0,
+        historical_projects: histCount.rows[0]?.cnt ?? 0,
       },
     ],
   });
 });
 
-// ---- Municipal File & Document Ingestion (No Auth Required) ----
+// ---- Municipal File & Document Ingestion ----
 router.post("/api/v1/files/upload", upload.single("file"), uploadFile);
 router.get("/api/v1/files", listFiles);
 router.delete("/api/v1/files/:id", deleteFile);
 
-// ---- Decision Intelligence AI Chat (No Auth Required) ----
+// ---- Decision Intelligence AI Chat ----
 router.post("/api/v1/chat", handleChatMessage);
 router.post("/api/v1/decision/chat", handleChatMessage);
 
@@ -115,71 +90,43 @@ router.get("/api/v1/recommendations/:id", getRecommendation);
 
 // Direct optimization evaluation proxy
 router.post("/api/v1/decision/recommend", async (req: Request, res: Response) => {
-  try {
-    const mlRes = await fetch(`${env.ML_SERVICE_URL}/optimization/recommend`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(req.body),
-      signal: AbortSignal.timeout(5000),
-    });
-    if (mlRes.ok) {
-      const data = await mlRes.json();
-      res.json({ success: true, data });
-      return;
-    }
-  } catch {
-    // Fallback if ML takes longer
-  }
-
-  const { budget_constraint = 500000000, scenario = {} } = req.body;
-  const budgetNum = Number(budget_constraint) || 500000000;
-  const budgetCr = (budgetNum / 10000000).toFixed(0);
-
-  res.json({
-    success: true,
-    data: {
-      recommended: {
-        combination_id: "combo-optimal-d",
-        scenario_names: ["Wetland & Retention Basins", "Permeable Pavements & Bioswales", "Smart Drain Telemetry"],
-        total_cost: Math.min(budgetNum, 350000000),
-        currency: "INR",
-        estimated_flood_risk_reduction_percentage: 79.0,
-        groundwater_recharge_benefit_percentage: 65.0,
-        urban_heat_reduction_percentage: 28.0,
-        environmental_impact_score: 92.0,
-        implementation_time_months: 14,
-        optimization_score: 88.6,
-      },
-      scores: {
-        resilience: 0.89,
-        cost: 0.84,
-        environment: 0.92,
-        feasibility: 0.86,
-        overall: 0.88,
-      },
-      explanation: `Pareto-Optimal Recommendation: Against the Rs. ${budgetCr} Cr budget allocation, the Integrated Climate Framework (Option D) achieves near-equal flood containment (79%) matching full concrete canal expansion while conserving Rs. 13-15 Cr. Crucially, it resolves the hidden trade-off by converting flood runoff into +65% increased groundwater recharge and cooling urban surface heat islands by 1.6°C.`,
-    },
+  const mlRes = await fetch(`${env.ML_SERVICE_URL}/optimization/recommend`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req.body),
+    signal: AbortSignal.timeout(10000),
   });
+  if (!mlRes.ok) {
+    throw new AppError(mlRes.status, await mlRes.text());
+  }
+  const data = await mlRes.json();
+  res.json({ success: true, data });
 });
 
 // ---- Full Decision Intelligence Pipeline ----
 router.post("/api/v1/decision/pipeline", async (req: Request, res: Response) => {
-  try {
-    const mlRes = await fetch(`${env.ML_SERVICE_URL}/api/v1/decision/pipeline`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(req.body),
-    });
-    if (!mlRes.ok) {
-      const err = await mlRes.text();
-      res.status(mlRes.status).json({ success: false, error: err });
-      return;
-    }
-    const data = await mlRes.json();
-    res.json({ success: true, data });
-  } catch (err: any) {
-    res.status(502).json({ success: false, error: `Failed to reach ML service: ${err.message}` });
+  const mlRes = await fetch(`${env.ML_SERVICE_URL}/api/v1/decision/pipeline`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req.body),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!mlRes.ok) {
+    throw new AppError(mlRes.status, await mlRes.text());
   }
+  const data = await mlRes.json();
+  res.json({ success: true, data });
 });
+
+// ---- PCMC Infrastructure Decision Intelligence ----
+router.post("/api/v1/infra/analyze", analyzeInfraRequest);
+router.post("/api/v1/infra/parse", parseInfraRequest);
+router.post("/api/v1/infra/simulate", simulateInfra);
+router.get("/api/v1/infra/requests", listInfraRequests);
+router.get("/api/v1/infra/requests/:id", getInfraRequest);
+router.post("/api/v1/infra/requests/:id/approve", approveInfraRequest);
+router.get("/api/v1/infra/historical", listHistoricalProjects);
+router.get("/api/v1/infra/tree-species", getTreeSpecies);
+router.get("/api/v1/infra/climate-rules/:projectType", getClimateRules);
 
 export default router;

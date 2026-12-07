@@ -191,6 +191,11 @@ Navigate to `http://localhost:3000`.
 
 ### Express API Gateway (`http://localhost:4000`)
 - `GET /health` – Health status of Gateway, DB, and Redis
+- `POST /api/v1/infra/analyze` – **PCMC Infrastructure Decision Intelligence**: NL request analysis, LangGraph workflow, Pareto optimization, and AI brief
+- `POST /api/v1/infra/parse` – Extract structured municipal parameters from free-text requests
+- `POST /api/v1/infra/simulate` – Multi-objective simulation with weight controls (flood, heat, traffic, cost)
+- `GET /api/v1/infra/tree-species` – Catalog of PCMC-suitable tree species with canopy, heat, and carbon factors
+- `GET /api/v1/infra/climate-rules/:projectType` – PCMC Climate Action Plan rules per project type
 - `GET /api/v1/environmental/data` – Query spatial data points with bounding box/radius
 - `GET /api/v1/environmental/summary` – Statistical aggregations across variables
 - `GET /api/v1/scenarios` – List municipal scenarios
@@ -202,6 +207,11 @@ Navigate to `http://localhost:3000`.
 
 ### Python Decision Engine (`http://localhost:8000`)
 - `GET /health` – ML service healthcheck
+- `POST /api/v1/infra/analyze` – Full 6-stage PCMC LangGraph decision pipeline
+- `POST /api/v1/infra/parse` – Rule-based NLP entity extractor (budget, deadline, dimensions, green flags)
+- `POST /api/v1/infra/simulate` – Parametric multi-objective simulation & Pareto optimization
+- `GET /api/v1/infra/tree-species` – Tree species catalog
+- `GET /api/v1/infra/climate-rules/{project_type}` – Municipal climate constraints
 - `POST /scenario-engine/simulate` – Hydrologic physics & intervention simulation
 - `POST /optimization/recommend` – Multi-objective trade-off scoring and Nugen AI explanation
 - `POST /api/v1/decision/pipeline` – Full decision loop pipeline

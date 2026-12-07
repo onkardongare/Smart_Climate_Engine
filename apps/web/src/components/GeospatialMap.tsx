@@ -1,279 +1,391 @@
 "use client";
 
-import React, { useState } from "react";
-import { Layers, MapPin, Droplets, Thermometer, ShieldAlert, CheckCircle, Info } from "lucide-react";
+import React, { useState, useEffect, useMemo } from "react";
+import { Layers, MapPin, RefreshCw, AlertCircle } from "lucide-react";
+import { infraApi, type AnalysisResult, type HistoricalProject } from "../lib/infra-api";
+import { climateApi } from "../lib/api";
 import type { EnvironmentalDataPoint } from "../lib/types";
 
 interface GeospatialMapProps {
-  dataPoints: EnvironmentalDataPoint[];
-  selectedRegion?: string;
+  activeProject?: AnalysisResult | null;
 }
 
-interface MapStation {
-  id: string;
-  name: string;
-  type: "rainfall" | "water_level" | "air_quality" | "surface_temp" | "intervention";
-  x: number;
-  y: number;
-  value: string;
-  status: "safe" | "warning" | "alert" | "active";
+interface InspectorItem {
+  title: string;
+  subtitle: string;
+  domain: string;
+  details: Array<{ label: string; value: string }>;
   description: string;
 }
 
-const DEFAULT_STATIONS: MapStation[] = [
-  { id: "s1", name: "Northern Catchment Weather Station", type: "rainfall", x: 28, y: 32, value: "145.7 mm/day", status: "alert", description: "Extreme precipitation recorded. High local runoff near primary railway culverts." },
-  { id: "s2", name: "Central Municipal Weather Station", type: "rainfall", x: 38, y: 22, value: "125.0 mm/day", status: "alert", description: "Stormwater flow exceedance. Drainage capacity at 88% saturation." },
-  { id: "s3", name: "River Drainage Junction Gauge", type: "water_level", x: 46, y: 44, value: "4.4 m (Danger: 4.5m)", status: "warning", description: "River cresting near critical warning threshold. Backwater pooling in low lying settlements." },
-  { id: "s4", name: "Basin Confluence Telemetry Station", type: "water_level", x: 42, y: 52, value: "3.8 meters", status: "safe", description: "Elevated river stage. Upstream reservoir discharge monitoring in effect." },
-  { id: "s5", name: "Commercial IT Park Corridor Sensor", type: "rainfall", x: 18, y: 56, value: "96.2 mm/day", status: "warning", description: "High impervious surface coverage (76%). Rapid sheet runoff onto arterial roads." },
-  { id: "s6", name: "Urban Core Transit Hub", type: "rainfall", x: 55, y: 65, value: "82.5 mm/day", status: "safe", description: "Dense municipal drainage network. Moderate localized water accumulation." },
-  { id: "s7", name: "Industrial MIDC Hub", type: "surface_temp", x: 62, y: 30, value: "37.4 °C (Urban Heat)", status: "warning", description: "Severe urban heat island effect due to heavy roofing and asphalt." },
-  { id: "s8", name: "Metropolitan Green Canopy Zone", type: "surface_temp", x: 46, y: 62, value: "31.2 °C", status: "safe", description: "Vegetative cooling effect lowers ambient temperatures by ~5.6°C." },
-  { id: "s9", name: "Riparian Wetland Sponge Buffer (Option D)", type: "intervention", x: 40, y: 40, value: "Restoration Active", status: "active", description: "Proposed 22-hectare wetland sponge zone to absorb 1.4 million m³ excess runoff." },
-  { id: "s10", name: "Permeable Infiltration Corridor (Option D)", type: "intervention", x: 30, y: 38, value: "Pervious Bioswale", status: "active", description: "Infiltration corridor filtering runoff into deeper unconfined basalt aquifer." },
-];
+const VARIABLE_COLORS: Record<string, string> = {
+  rainfall: "#3b82f6",
+  water_level: "#06b6d4",
+  air_quality: "#f59e0b",
+  surface_temperature: "#ef4444",
+};
 
-export function GeospatialMap({ dataPoints, selectedRegion = "Metropolitan Area" }: GeospatialMapProps) {
-  const [activeLayers, setActiveLayers] = useState({
-    flood: true,
-    rivers: true,
-    heat: true,
-    interventions: true,
+export function GeospatialMap({ activeProject }: GeospatialMapProps) {
+  const [sensors, setSensors] = useState<EnvironmentalDataPoint[]>([]);
+  const [historical, setHistorical] = useState<HistoricalProject[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [layers, setLayers] = useState({
+    corridor: true,
+    sensors: true,
+    historical: true,
   });
 
-  const [selectedStation, setSelectedStation] = useState<MapStation | null>(DEFAULT_STATIONS[0]);
+  const [selected, setSelected] = useState<InspectorItem | null>(null);
 
-  const toggleLayer = (layer: keyof typeof activeLayers) => {
-    setActiveLayers((prev) => ({ ...prev, [layer]: !prev[layer] }));
+  const loadSpatialData = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [sensorData, histRes] = await Promise.all([
+        climateApi.getEnvironmentalData(),
+        infraApi.getHistoricalProjects(),
+      ]);
+      setSensors(sensorData || []);
+      setHistorical(histRes.data || []);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to load PostGIS spatial layers.");
+    } finally {
+      setLoading(false);
+    }
   };
 
+  useEffect(() => {
+    let active = true;
+    Promise.all([climateApi.getEnvironmentalData(), infraApi.getHistoricalProjects()])
+      .then(([sensorData, histRes]) => {
+        if (!active) return;
+        setSensors(sensorData || []);
+        setHistorical(histRes.data || []);
+        setError(null);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : "Failed to load PostGIS spatial layers.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const defaultInspector: InspectorItem | null = useMemo(() => {
+    if (!activeProject?.parsed_request) return null;
+    const loc = activeProject.location;
+    const rec = activeProject.recommended;
+    return {
+      title: loc?.corridor || activeProject.parsed_request.location_description,
+      subtitle: `${activeProject.parsed_request.project_type.replace("_", " ").toUpperCase()} · ${loc?.estimated_length_km || "—"} km`,
+      domain: "Active Project Corridor",
+      details: [
+        { label: "Sanctioned Budget", value: `Rs. ${activeProject.parsed_request.budget_crores || "—"} Cr` },
+        { label: "UHI Baseline", value: loc?.uhi_baseline_severity_c ? `+${loc.uhi_baseline_severity_c}°C` : "—" },
+        { label: "Flood Vulnerability", value: loc?.flood_vulnerability || "—" },
+        { label: "Recommended Capex", value: rec ? `Rs. ${rec.estimated_cost_crores} Cr` : "—" },
+      ],
+      description: activeProject.summary || "Active project corridor loaded from PostGIS.",
+    };
+  }, [activeProject]);
+
+  const activeInspector = selected ?? defaultInspector;
+
+  // Compute WGS84 bounding box from all real coordinates
+  const bounds = useMemo(() => {
+    const lons: number[] = [];
+    const lats: number[] = [];
+
+    sensors.forEach((s) => {
+      if (s.location?.coordinates) {
+        lons.push(s.location.coordinates[0]);
+        lats.push(s.location.coordinates[1]);
+      }
+    });
+    historical.forEach((h) => {
+      h.geometry?.coordinates?.forEach(([lon, lat]) => {
+        lons.push(lon);
+        lats.push(lat);
+      });
+    });
+    if (activeProject?.location?.start_coords) {
+      lons.push(activeProject.location.start_coords[0]);
+      lats.push(activeProject.location.start_coords[1]);
+    }
+    if (activeProject?.location?.end_coords) {
+      lons.push(activeProject.location.end_coords[0]);
+      lats.push(activeProject.location.end_coords[1]);
+    }
+
+    const minLon = lons.length ? Math.min(...lons) - 0.02 : 73.71;
+    const maxLon = lons.length ? Math.max(...lons) + 0.02 : 73.96;
+    const minLat = lats.length ? Math.min(...lats) - 0.02 : 18.48;
+    const maxLat = lats.length ? Math.max(...lats) + 0.02 : 18.70;
+    return { minLon, maxLon, minLat, maxLat };
+  }, [sensors, historical, activeProject]);
+
+  const projectCoord = (lon: number, lat: number): [number, number] => {
+    const x = ((lon - bounds.minLon) / Math.max(0.01, bounds.maxLon - bounds.minLon)) * 88 + 6;
+    const y = 94 - ((lat - bounds.minLat) / Math.max(0.01, bounds.maxLat - bounds.minLat)) * 88;
+    return [x, y];
+  };
+
+  const startCoord = activeProject?.location?.start_coords;
+  const endCoord = activeProject?.location?.end_coords;
+  const activeStartXY = startCoord ? projectCoord(startCoord[0], startCoord[1]) : null;
+  const activeEndXY = endCoord ? projectCoord(endCoord[0], endCoord[1]) : null;
+
   return (
-    <div className="space-y-6">
-      {/* Title */}
-      <div className="bg-notion-sidebar border border-notion-border rounded-xl p-5 sm:p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="bg-notion-sidebar border border-notion-border rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center space-x-2 text-emerald-500 text-xs font-bold uppercase tracking-wider mb-1">
-            <Layers className="w-4 h-4" />
-            <span>PostGIS Spatial Intelligence</span>
-          </div>
-          <h2 className="text-lg sm:text-xl font-bold text-notion-text">{selectedRegion}: Climate Hazard & Intervention GIS</h2>
-          <p className="text-xs sm:text-sm text-notion-secondary mt-1 leading-relaxed">
-            Spatial correlation of real-time sensor stations, river level telemetry, flood risk polygons, and Option D nature-based intervention corridors.
+          <h1 className="text-base sm:text-lg font-semibold text-notion-text flex items-center gap-2">
+            <Layers className="w-4 h-4 text-emerald-400" />
+            <span>PostGIS Spatial Map</span>
+          </h1>
+          <p className="text-xs sm:text-sm text-notion-secondary mt-0.5">
+            Coordinate-projected overlay of live PostGIS sensor telemetry ({sensors.length} stations), historical PCMC corridors ({historical.length}), and active project alignment.
           </p>
         </div>
 
-        {/* Layer Toggles */}
-        <div className="flex flex-wrap gap-2 text-xs sm:text-sm">
-          <button
-            onClick={() => toggleLayer("flood")}
-            className={`px-3 py-1.5 rounded-lg border flex items-center space-x-1.5 transition-colors cursor-pointer ${
-              activeLayers.flood
-                ? "bg-rose-500/15 text-rose-600 dark:text-rose-300 border-rose-500/40 font-semibold"
-                : "bg-notion-bg text-notion-secondary border-notion-border"
-            }`}
-          >
-            <ShieldAlert className="w-3.5 h-3.5" />
-            <span>Flood Zones</span>
-          </button>
-
-          <button
-            onClick={() => toggleLayer("rivers")}
-            className={`px-3 py-1.5 rounded-lg border flex items-center space-x-1.5 transition-colors cursor-pointer ${
-              activeLayers.rivers
-                ? "bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 border-cyan-500/40 font-semibold"
-                : "bg-notion-bg text-notion-secondary border-notion-border"
-            }`}
-          >
-            <Droplets className="w-3.5 h-3.5" />
-            <span>River Gauges</span>
-          </button>
-
-          <button
-            onClick={() => toggleLayer("heat")}
-            className={`px-3 py-1.5 rounded-lg border flex items-center space-x-1.5 transition-colors cursor-pointer ${
-              activeLayers.heat
-                ? "bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/40 font-semibold"
-                : "bg-notion-bg text-notion-secondary border-notion-border"
-            }`}
-          >
-            <Thermometer className="w-3.5 h-3.5" />
-            <span>Urban Heat</span>
-          </button>
-
-          <button
-            onClick={() => toggleLayer("interventions")}
-            className={`px-3 py-1.5 rounded-lg border flex items-center space-x-1.5 transition-colors cursor-pointer ${
-              activeLayers.interventions
-                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/40 font-semibold"
-                : "bg-notion-bg text-notion-secondary border-notion-border"
-            }`}
-          >
-            <CheckCircle className="w-3.5 h-3.5" />
-            <span>Option D Sponge Corridors</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={loadSpatialData}
+          disabled={loading}
+          className="px-3.5 py-2 rounded-lg bg-notion-bg hover:bg-notion-hover border border-notion-border text-xs font-medium text-notion-text flex items-center gap-1.5 cursor-pointer shrink-0"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+          <span>Refresh PostGIS</span>
+        </button>
       </div>
 
-      {/* Main Map Canvas + Detail Sidebar */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-        {/* Interactive SVG GIS Map Canvas */}
-        <div className="lg:col-span-3 bg-notion-bg border border-notion-border rounded-xl p-4 relative min-h-[500px] overflow-hidden flex items-center justify-center shadow-inner">
-          <div className="absolute inset-0 bg-[linear-gradient(to_right,#88888810_1px,transparent_1px),linear-gradient(to_bottom,#88888810_1px,transparent_1px)] bg-[size:32px_32px]" />
+      {error && (
+        <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-4 flex items-center gap-2 text-xs text-rose-400">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
 
-          {/* SVG Cartographic Layer */}
-          <svg className="w-full h-full min-h-[480px] absolute inset-0 pointer-events-none" viewBox="0 0 1000 650">
-            <defs>
-              <linearGradient id="riverGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.8" />
-                <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.8" />
-              </linearGradient>
-              <radialGradient id="floodGlow" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#ef4444" stopOpacity="0.35" />
-                <stop offset="100%" stopColor="#ef4444" stopOpacity="0" />
-              </radialGradient>
-              <radialGradient id="heatGlow" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.3" />
-                <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
-              </radialGradient>
-              <linearGradient id="wetlandZone" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#10b981" stopOpacity="0.3" />
-                <stop offset="100%" stopColor="#059669" stopOpacity="0.1" />
-              </linearGradient>
-            </defs>
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-5">
+        {/* Map viewport */}
+        <div className="lg:col-span-3 space-y-3">
+          {/* Layer toggles */}
+          <div className="bg-notion-sidebar border border-notion-border rounded-xl px-4 py-2.5 flex flex-wrap items-center gap-4 text-xs">
+            <span className="text-notion-secondary font-medium">Layers:</span>
+            <label className="flex items-center gap-1.5 cursor-pointer text-notion-text">
+              <input
+                type="checkbox"
+                checked={layers.corridor}
+                onChange={() => setLayers((p) => ({ ...p, corridor: !p.corridor }))}
+                className="accent-emerald-500"
+              />
+              <span>Active Corridor</span>
+            </label>
+            <label className="flex items-center gap-1.5 cursor-pointer text-notion-text">
+              <input
+                type="checkbox"
+                checked={layers.sensors}
+                onChange={() => setLayers((p) => ({ ...p, sensors: !p.sensors }))}
+                className="accent-cyan-500"
+              />
+              <span>PostGIS Sensors ({sensors.length})</span>
+            </label>
+            <label className="flex items-center gap-1.5 cursor-pointer text-notion-text">
+              <input
+                type="checkbox"
+                checked={layers.historical}
+                onChange={() => setLayers((p) => ({ ...p, historical: !p.historical }))}
+                className="accent-amber-500"
+              />
+              <span>Historical Projects ({historical.length})</span>
+            </label>
+          </div>
 
-            {/* River Drainage Paths */}
-            {activeLayers.rivers && (
-              <>
-                <path
-                  d="M 100 120 Q 250 180 380 230 T 480 320 T 560 420 T 700 500 T 920 540"
-                  fill="none"
-                  stroke="url(#riverGradient)"
-                  strokeWidth="12"
-                  strokeLinecap="round"
-                  className="opacity-80"
-                />
-                <path
-                  d="M 300 600 Q 420 520 560 420"
-                  fill="none"
-                  stroke="url(#riverGradient)"
-                  strokeWidth="8"
-                  strokeLinecap="round"
-                  className="opacity-70"
-                />
-              </>
-            )}
+          <div className="relative bg-notion-sidebar border border-notion-border rounded-xl h-[460px] overflow-hidden">
+            <svg className="w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">
+              <defs>
+                <pattern id="gis-grid" width="10" height="10" patternUnits="userSpaceOnUse">
+                  <path d="M 10 0 L 0 0 0 10" fill="none" stroke="var(--notion-border)" strokeWidth="0.25" />
+                </pattern>
+              </defs>
+              <rect width="100" height="100" fill="url(#gis-grid)" />
 
-            {/* Flood Inundation Hotspot Polygons */}
-            {activeLayers.flood && (
-              <>
-                <circle cx="340" cy="240" r="80" fill="url(#floodGlow)" />
-                <circle cx="470" cy="315" r="100" fill="url(#floodGlow)" />
-                <circle cx="210" cy="380" r="70" fill="url(#floodGlow)" />
-                <text x="350" y="215" fill="#f87171" fontSize="12" fontFamily="sans-serif" fontWeight="bold">
-                  HIGH INUNDATION RISK (Confluence Drainage Junction)
-                </text>
-              </>
-            )}
+              {/* Historical PCMC GeoJSON LineStrings */}
+              {layers.historical &&
+                historical.map((proj) => {
+                  const coords = proj.geometry?.coordinates;
+                  if (!coords || coords.length < 2) return null;
+                  const pts = coords
+                    .map(([lon, lat]) => projectCoord(lon, lat).join(","))
+                    .join(" ");
+                  return (
+                    <polyline
+                      key={proj.id}
+                      points={pts}
+                      fill="none"
+                      stroke="#94a3b8"
+                      strokeWidth="0.9"
+                      strokeOpacity="0.65"
+                      className="cursor-pointer hover:stroke-amber-400 transition-colors"
+                      onClick={() =>
+                        setSelected({
+                          title: proj.project_name,
+                          subtitle: `${proj.project_type.replace("_", " ").toUpperCase()} · ${proj.ward_no}`,
+                          domain: "Completed Historical Project",
+                          details: [
+                            { label: "Location", value: proj.location_description },
+                            { label: "Actual Cost", value: `Rs. ${proj.actual_cost_crores} Cr` },
+                            { label: "Heat Reduction", value: `-${proj.heat_reduction_c}°C` },
+                            { label: "Trees Planted", value: String(proj.trees_planted) },
+                          ],
+                          description: proj.notes || "Completed PCMC infrastructure project.",
+                        })
+                      }
+                    />
+                  );
+                })}
 
-            {/* Urban Heat Islands */}
-            {activeLayers.heat && (
-              <>
-                <circle cx="680" cy="200" r="95" fill="url(#heatGlow)" />
-                <circle cx="780" cy="340" r="85" fill="url(#heatGlow)" />
-                <text x="660" y="190" fill="#fbbf24" fontSize="12" fontFamily="sans-serif" fontWeight="bold">
-                  Industrial Asphalt Heat Island (37.4°C)
-                </text>
-              </>
-            )}
+              {/* Active Project Corridor */}
+              {layers.corridor && activeStartXY && activeEndXY && (
+                <g
+                  className="cursor-pointer"
+                  onClick={() =>
+                    setSelected({
+                      title: activeProject?.location?.corridor || "Active Project",
+                      subtitle: `${activeProject?.parsed_request?.project_type?.replace("_", " ").toUpperCase()} · ${activeProject?.location?.estimated_length_km || "—"} km`,
+                      domain: "Active Project Corridor",
+                      details: [
+                        { label: "Budget", value: `Rs. ${activeProject?.parsed_request?.budget_crores || "—"} Cr` },
+                        { label: "Recommended Capex", value: `Rs. ${activeProject?.recommended?.estimated_cost_crores || "—"} Cr` },
+                        { label: "UHI Baseline", value: `+${activeProject?.location?.uhi_baseline_severity_c || "—"}°C` },
+                        { label: "Flood Vulnerability", value: activeProject?.location?.flood_vulnerability || "—" },
+                      ],
+                      description: activeProject?.summary || "",
+                    })
+                  }
+                >
+                  <line
+                    x1={activeStartXY[0]}
+                    y1={activeStartXY[1]}
+                    x2={activeEndXY[0]}
+                    y2={activeEndXY[1]}
+                    stroke="#10b981"
+                    strokeWidth="3.5"
+                    strokeOpacity="0.28"
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1={activeStartXY[0]}
+                    y1={activeStartXY[1]}
+                    x2={activeEndXY[0]}
+                    y2={activeEndXY[1]}
+                    stroke="#10b981"
+                    strokeWidth="1.4"
+                    strokeLinecap="round"
+                  />
+                  <circle cx={activeStartXY[0]} cy={activeStartXY[1]} r="1.6" fill="#10b981" stroke="#fff" strokeWidth="0.4" />
+                  <circle cx={activeEndXY[0]} cy={activeEndXY[1]} r="1.6" fill="#06b6d4" stroke="#fff" strokeWidth="0.4" />
+                </g>
+              )}
 
-            {/* Option D Nature-Based Intervention Corridors */}
-            {activeLayers.interventions && (
-              <>
-                <rect x="360" cy="235" width="140" height="80" rx="14" fill="url(#wetlandZone)" stroke="#10b981" strokeWidth="2" strokeDasharray="6 3" />
-                <text x="375" y="278" fill="#34d399" fontSize="12" fontFamily="sans-serif" fontWeight="bold">
-                  Riparian Wetland Sponge Buffer (Option D)
-                </text>
-                <line x1="260" y1="210" x2="340" y2="270" stroke="#34d399" strokeWidth="3" strokeDasharray="4 4" />
-              </>
-            )}
-          </svg>
+              {/* Live PostGIS Environmental Sensors */}
+              {layers.sensors &&
+                sensors.map((s) => {
+                  if (!s.location?.coordinates) return null;
+                  const [x, y] = projectCoord(s.location.coordinates[0], s.location.coordinates[1]);
+                  const color = VARIABLE_COLORS[s.variable] || "#10b981";
+                  return (
+                    <g
+                      key={s.id}
+                      className="cursor-pointer"
+                      onClick={() =>
+                        setSelected({
+                          title: s.source,
+                          subtitle: s.variable.replace("_", " ").toUpperCase(),
+                          domain: "PostGIS Sensor Telemetry",
+                          details: [
+                            { label: "Reading", value: `${s.value} ${s.unit}` },
+                            {
+                              label: "Coordinates",
+                              value: `${s.location!.coordinates[1].toFixed(4)}°N, ${s.location!.coordinates[0].toFixed(4)}°E`,
+                            },
+                            { label: "Recorded", value: new Date(s.recorded_at).toLocaleDateString() },
+                          ],
+                          description: `Live telemetry record from environmental.data_points (${s.variable}).`,
+                        })
+                      }
+                    >
+                      <circle cx={x} cy={y} r="1.7" fill={color} stroke="#ffffff" strokeWidth="0.45" />
+                      <text x={x + 2.2} y={y + 0.8} fill="var(--notion-secondary)" fontSize="2.0">
+                        {s.source.split(" ").slice(0, 2).join(" ")}
+                      </text>
+                    </g>
+                  );
+                })}
+            </svg>
 
-          {/* Interactive Marker Pins */}
-          {DEFAULT_STATIONS.map((station) => {
-            const isSelected = selectedStation?.id === station.id;
-            let pinColor = "bg-cyan-600 text-white";
-            if (station.type === "rainfall") pinColor = "bg-blue-600 text-white";
-            if (station.type === "surface_temp") pinColor = "bg-amber-600 text-white";
-            if (station.type === "intervention") pinColor = "bg-emerald-600 text-white ring-2 ring-emerald-300";
+            {/* Compact Legend */}
+            <div className="absolute bottom-3 left-3 bg-notion-bg/90 border border-notion-border rounded-lg p-2.5 text-[11px] space-y-1 backdrop-blur-sm">
+              <div className="flex items-center gap-1.5 text-notion-text">
+                <span className="w-3 h-0.5 bg-emerald-500 inline-block" /> Active Corridor
+              </div>
+              <div className="flex items-center gap-1.5 text-notion-secondary">
+                <span className="w-3 h-0.5 bg-slate-400 inline-block" /> Historical Projects
+              </div>
+              <div className="flex items-center gap-3 pt-0.5 text-[10px] text-notion-secondary">
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-blue-500 inline-block" />Rain</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-cyan-500 inline-block" />River</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />AQI</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500 inline-block" />Heat</span>
+              </div>
+            </div>
 
-            return (
-              <button
-                key={station.id}
-                onClick={() => setSelectedStation(station)}
-                style={{ left: `${station.x}%`, top: `${station.y}%` }}
-                className={`absolute transform -translate-x-1/2 -translate-y-1/2 pointer-events-auto group z-20 transition-all cursor-pointer ${
-                  isSelected ? "scale-125 z-30" : "hover:scale-110"
-                }`}
-              >
-                <div className={`p-2 rounded-full shadow-md ${pinColor} flex items-center justify-center`}>
-                  <MapPin className="w-4 h-4" />
-                </div>
-                <span className={`absolute left-1/2 -translate-x-1/2 -bottom-6 px-2.5 py-1 rounded bg-notion-sidebar border border-notion-border text-xs font-semibold text-notion-text whitespace-nowrap shadow-md pointer-events-none transition-opacity ${
-                  isSelected ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-                }`}>
-                  {station.name.split(" ")[0]}
-                </span>
-              </button>
-            );
-          })}
-
-          {/* Overlay Map Badge */}
-          <div className="absolute top-4 left-4 bg-notion-sidebar/90 border border-notion-border rounded-lg px-3.5 py-2 text-xs sm:text-sm pointer-events-none shadow-sm">
-            <div className="font-bold text-notion-text">{selectedRegion}</div>
-            <div className="text-xs text-notion-secondary mt-0.5">PostGIS Geospatial Grid · EPSG:4326 Projection</div>
+            {/* Coordinate bounds badge */}
+            <div className="absolute top-3 right-3 bg-notion-bg/90 border border-notion-border rounded-md px-2.5 py-1 text-[10px] font-mono text-notion-secondary">
+              EPSG:4326 · {bounds.minLat.toFixed(2)}°–{bounds.maxLat.toFixed(2)}°N, {bounds.minLon.toFixed(2)}°–{bounds.maxLon.toFixed(2)}°E
+            </div>
           </div>
         </div>
 
-        {/* Selected Station / Zone Inspector */}
-        <div className="bg-notion-sidebar border border-notion-border rounded-xl p-5 sm:p-6 flex flex-col justify-between space-y-5 shadow-sm">
-          {selectedStation ? (
-            <div className="space-y-4">
-              <div className="flex items-center space-x-2 text-xs font-bold text-emerald-500 uppercase tracking-wider">
-                <Info className="w-4 h-4" />
-                <span>Station Telemetry Inspector</span>
-              </div>
-
-              <div>
-                <h3 className="font-bold text-notion-text text-sm sm:text-base leading-snug">{selectedStation.name}</h3>
-                <span className="text-xs font-mono font-semibold px-2.5 py-1 rounded mt-1.5 inline-block bg-notion-bg text-notion-text border border-notion-border">
-                  {selectedStation.type.replace("_", " ").toUpperCase()}
+        {/* Inspector Side Panel */}
+        <div className="bg-notion-sidebar border border-notion-border rounded-xl p-5 space-y-4 h-fit">
+          {activeInspector ? (
+            <>
+              <div className="border-b border-notion-border pb-3">
+                <span className="text-[10px] font-semibold text-emerald-400 uppercase tracking-wider block">
+                  {activeInspector.domain}
                 </span>
+                <h3 className="text-sm font-semibold text-notion-text mt-0.5">{activeInspector.title}</h3>
+                <span className="text-xs font-mono text-notion-secondary">{activeInspector.subtitle}</span>
               </div>
 
-              <div className="bg-notion-bg rounded-xl p-4 border border-notion-border space-y-1.5 text-xs sm:text-sm">
-                <span className="text-notion-secondary block text-xs">Live Telemetry Value:</span>
-                <div className="text-xl sm:text-2xl font-bold text-emerald-500 font-mono">{selectedStation.value}</div>
-                <div className="flex items-center space-x-2 pt-1.5">
-                  <span className={`w-2.5 h-2.5 rounded-full ${
-                    selectedStation.status === "alert" ? "bg-rose-500" : selectedStation.status === "warning" ? "bg-amber-500" : "bg-emerald-500"
-                  }`} />
-                  <span className="text-notion-text capitalize text-xs sm:text-sm font-medium">{selectedStation.status} Operational Tier</span>
-                </div>
-              </div>
+              <p className="text-xs text-notion-secondary leading-relaxed">{activeInspector.description}</p>
 
-              <p className="text-xs sm:text-sm text-notion-text leading-relaxed bg-notion-bg rounded-xl p-4 border border-notion-border">
-                {selectedStation.description}
+              <div className="bg-notion-bg border border-notion-border rounded-lg p-3 space-y-2 text-xs">
+                {activeInspector.details.map((d) => (
+                  <div key={d.label} className="flex justify-between gap-2">
+                    <span className="text-notion-secondary">{d.label}</span>
+                    <span className="font-mono text-notion-text text-right">{d.value}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="text-center py-8 space-y-2">
+              <MapPin className="w-5 h-5 text-notion-secondary mx-auto" />
+              <div className="text-xs font-medium text-notion-text">Spatial Feature Inspector</div>
+              <p className="text-xs text-notion-secondary">
+                Click any PostGIS sensor marker, historical project line, or active corridor on the map to inspect details.
               </p>
             </div>
-          ) : (
-            <div className="text-center text-notion-secondary text-sm py-12">
-              Select any station pin on the map to inspect live telemetry.
-            </div>
           )}
-
-          <div className="text-xs text-notion-secondary border-t border-notion-border pt-3">
-            Source: PostGIS Geospatial Layer · Routed via Express API
-          </div>
         </div>
       </div>
     </div>

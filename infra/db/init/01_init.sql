@@ -34,6 +34,18 @@ CREATE INDEX IF NOT EXISTS idx_data_points_variable
 CREATE INDEX IF NOT EXISTS idx_data_points_recorded_at
     ON environmental.data_points(recorded_at DESC);
 
+-- Uploaded environmental documents & spatial files
+CREATE TABLE IF NOT EXISTS environmental.uploaded_files (
+    id            UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    filename      TEXT NOT NULL,
+    original_name TEXT NOT NULL,
+    mime_type     TEXT,
+    size_bytes    BIGINT,
+    summary       TEXT,
+    region        TEXT,
+    uploaded_at   TIMESTAMPTZ DEFAULT now()
+);
+
 -- Intervention scenarios
 CREATE TABLE IF NOT EXISTS scenarios.scenarios (
     id            UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

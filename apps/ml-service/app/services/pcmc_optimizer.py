@@ -1,0 +1,369 @@
+"""
+PCMC Multi-Objective Optimizer
+Generates Pareto-optimal design candidates calibrated with infrastructure.tree_species from PostgreSQL.
+"""
+from typing import Any, Dict, List, Optional
+from app.db import query_all
+from .pcmc_estimator import get_estimator
+
+
+def load_tree_species_catalog() -> List[Dict[str, Any]]:
+    """Fetch tree species catalog from PostgreSQL infrastructure.tree_species."""
+    rows = query_all(
+        """
+        SELECT
+            id::text AS db_id,
+            species_name,
+            local_name,
+            cost_per_sapling_inr::float AS cost_per_sapling,
+            mature_canopy_radius_m::float AS canopy_radius_m,
+            heat_reduction_factor::float AS heat_factor,
+            co2_sequestration_kg_per_yr::float AS co2_kg_yr,
+            water_requirement_lt_per_day::float AS water_lt_day,
+            suitable_for_roads,
+            suitable_for_metro,
+            native_to_maharashtra
+        FROM infrastructure.tree_species
+        ORDER BY heat_reduction_factor DESC
+        """
+    )
+    catalog = []
+    for r in rows:
+        short_name = (r.get("local_name") or r["species_name"]).split("/")[0].strip()
+        slug = short_name.lower().replace(" ", "_")
+        catalog.append(
+            {
+                "id": slug,
+                "db_id": r["db_id"],
+                "name": short_name,
+                "scientific_name": r["species_name"],
+                "local_name": r["local_name"],
+                "cost_per_sapling": r["cost_per_sapling"],
+                "canopy_radius_m": r["canopy_radius_m"],
+                "heat_factor": r["heat_factor"],
+                "co2_kg_yr": r["co2_kg_yr"],
+                "water_lt_day": r["water_lt_day"],
+                "suitable_for_roads": r["suitable_for_roads"],
+                "suitable_for_metro": r["suitable_for_metro"],
+                "native_to_maharashtra": r["native_to_maharashtra"],
+            }
+        )
+    return catalog
+
+
+def _find_species(catalog: List[Dict[str, Any]], query: Optional[str]) -> Dict[str, Any]:
+    if not catalog:
+        raise RuntimeError("No tree species rows found in infrastructure.tree_species")
+    if query:
+        q = query.lower().strip()
+        for sp in catalog:
+            if q == sp["id"] or q in sp["name"].lower() or q in (sp.get("scientific_name") or "").lower():
+                return sp
+    return catalog[0]
+
+
+def generate_candidates(
+    project_type: str,
+    length_km: float,
+    budget_crores: float,
+    deadline_months: Optional[int],
+    priority_flood: float = 0.25,
+    priority_heat: float = 0.25,
+    priority_traffic: float = 0.25,
+    priority_cost: float = 0.25,
+    green_infra_requested: bool = True,
+    road_width_target_m: Optional[float] = None,
+    tree_strip_width_m: Optional[float] = None,
+    permeable_paving_pct: Optional[float] = None,
+    tree_species: Optional[str] = None,
+) -> List[dict]:
+    """
+    Generate 3-4 Pareto-optimal design candidates ranked by weighted multi-objective score.
+    """
+    estimator = get_estimator()
+    catalog = load_tree_species_catalog()
+    candidates: List[dict] = []
+
+    if project_type == "road":
+        width_options = [2.0, 4.0, 6.0] if not road_width_target_m else [float(road_width_target_m)]
+        if tree_strip_width_m is not None:
+            strip_options = [float(tree_strip_width_m)]
+        else:
+            strip_options = [1.5, 2.0, 3.0] if green_infra_requested else [0.0]
+
+        if permeable_paving_pct is not None:
+            perm_options = [float(permeable_paving_pct)]
+        else:
+            perm_options = [20.0, 35.0, 50.0]
+
+        road_species = [s for s in catalog if s.get("suitable_for_roads")] or catalog
+        selected_sp = _find_species(road_species, tree_species) if tree_species else None
+
+        for w in width_options:
+            for strip in strip_options:
+                for perm in perm_options:
+                    sp = selected_sp or (road_species[0] if strip >= 2.5 else road_species[min(1, len(road_species) - 1)])
+                    result = estimator.estimate_road(
+                        length_km=length_km,
+                        width_increase_m=w,
+                        tree_strip_width_m=strip,
+                        tree_cost_per_sapling=sp["cost_per_sapling"],
+                        mature_canopy_radius_m=sp["canopy_radius_m"],
+                        co2_kg_per_yr=sp["co2_kg_yr"],
+                        heat_reduction_factor=sp["heat_factor"],
+                        permeable_paving_pct=perm,
+                        budget_crores=budget_crores,
+                    )
+
+                    if budget_crores and result["estimated_cost_crores"] > budget_crores * 1.15 and len(width_options) > 1:
+                        continue
+
+                    cost_norm = max(0.0, 1.0 - result["estimated_cost_crores"] / max(1.0, budget_crores))
+                    heat_norm = min(1.0, result["heat_reduction_c"] / 2.4)
+                    traffic_norm = min(1.0, result["traffic_change_pct"] / 48.0)
+                    flood_norm = min(1.0, abs(result["flood_risk_change_pct"]) / 10.0)
+
+                    score = round(
+                        priority_cost * cost_norm
+                        + priority_heat * heat_norm
+                        + priority_traffic * traffic_norm
+                        + priority_flood * flood_norm,
+                        3,
+                    )
+
+                    title_parts = []
+                    if perm >= 35 and strip >= 2.5:
+                        title_parts.append("Integrated Climate-Resilient Corridor")
+                    elif sp.get("native_to_maharashtra"):
+                        title_parts.append(f"Native {sp['name']} Eco-Corridor")
+                    else:
+                        title_parts.append(f"Balanced +{w:g}m Carriageway Design")
+
+                    candidates.append(
+                        {
+                            "design_title": title_parts[0],
+                            "road_width_increase_m": w,
+                            "tree_strip_width_m": strip,
+                            "tree_species": sp["name"],
+                            "tree_species_id": sp["db_id"],
+                            "permeable_paving_pct": perm,
+                            "score": score,
+                            "cost_score": round(cost_norm, 3),
+                            "heat_score": round(heat_norm, 3),
+                            "traffic_score": round(traffic_norm, 3),
+                            "flood_score": round(flood_norm, 3),
+                            **result,
+                        }
+                    )
+
+    elif project_type == "metro":
+        phased_len = min(length_km, max(1.5, round((budget_crores * 0.9) / 135.0, 1))) if budget_crores else length_km
+        configs = [
+            {
+                "name": "Climate-Resilient Green Metro Corridor",
+                "len": phased_len,
+                "stations": max(2, int(phased_len * 0.8)),
+                "type": "elevated",
+                "green_surcharge": 6.0,
+            },
+            {
+                "name": "Phase-1 Core Corridor (Budget Optimized)",
+                "len": phased_len,
+                "stations": max(2, int(phased_len * 0.8)),
+                "type": "elevated",
+            },
+            {
+                "name": "Full Corridor Elevated Alignment",
+                "len": length_km,
+                "stations": max(2, int(length_km * 0.8)),
+                "type": "elevated",
+            },
+        ]
+        sp = _find_species(catalog, tree_species)
+        for cfg in configs:
+            res = estimator.estimate_metro(
+                length_km=cfg["len"],
+                stations=cfg["stations"],
+                alignment=cfg["type"],
+                budget_crores=budget_crores,
+            )
+            if cfg.get("green_surcharge"):
+                res["estimated_cost_crores"] = round(res["estimated_cost_crores"] + cfg["green_surcharge"], 2)
+                res["heat_reduction_c"] = round(res["heat_reduction_c"] + 0.35, 2)
+                res["trees_count"] += 220
+                res["carbon_offset_t_per_yr"] = round(res["carbon_offset_t_per_yr"] + 32.0, 1)
+                if res.get("cost_headroom_crores") is not None:
+                    res["cost_headroom_crores"] = round(res["cost_headroom_crores"] - cfg["green_surcharge"], 2)
+
+            cost_norm = max(0.0, 1.0 - res["estimated_cost_crores"] / max(1.0, budget_crores * 1.2))
+            heat_norm = min(1.0, res["heat_reduction_c"] / 1.2)
+            traffic_norm = min(1.0, res["traffic_change_pct"] / 40.0)
+            flood_norm = min(1.0, abs(res["flood_risk_change_pct"]) / 10.0)
+            score = round(
+                priority_cost * cost_norm + priority_traffic * traffic_norm + priority_heat * heat_norm + priority_flood * flood_norm,
+                3,
+            )
+            candidates.append(
+                {
+                    "design_title": cfg["name"],
+                    "stations": cfg["stations"],
+                    "metro_length_km": cfg["len"],
+                    "tree_species": sp["name"],
+                    "tree_species_id": sp["db_id"],
+                    "permeable_paving_pct": permeable_paving_pct or 15.0,
+                    "score": score,
+                    "cost_score": round(cost_norm, 3),
+                    "heat_score": round(heat_norm, 3),
+                    "traffic_score": round(traffic_norm, 3),
+                    "flood_score": round(flood_norm, 3),
+                    **res,
+                }
+            )
+
+    elif project_type == "drainage":
+        sp = _find_species(catalog, tree_species or "bamboo")
+        specs = [
+            {
+                "title": "Nature-Based Bioswales & Sponge Retention",
+                "rate": 1.6,
+                "heat": 0.85,
+                "trees": int(length_km * 120),
+                "flood": -38.0,
+                "perm": 40.0,
+                "strip": 2.0,
+            },
+            {
+                "title": "Smart Telemetry Hybrid Drainage Network",
+                "rate": 2.4,
+                "heat": 0.45,
+                "trees": int(length_km * 60),
+                "flood": -35.0,
+                "perm": 25.0,
+                "strip": 1.0,
+            },
+            {
+                "title": "Reinforced Concrete Box Culvert Canal",
+                "rate": 3.4,
+                "heat": 0.05,
+                "trees": 0,
+                "flood": -42.0,
+                "perm": 0.0,
+                "strip": 0.0,
+            },
+        ]
+        for s in specs:
+            c = estimator.estimate_drainage(length_km, budget_crores)
+            cost_cr = round(length_km * s["rate"], 2)
+            c["estimated_cost_crores"] = cost_cr
+            c["heat_reduction_c"] = s["heat"]
+            c["trees_count"] = s["trees"]
+            c["carbon_offset_t_per_yr"] = round(s["trees"] * sp["co2_kg_yr"] / 1000.0, 1)
+            c["flood_risk_change_pct"] = s["flood"]
+            c["cost_headroom_crores"] = round(budget_crores - cost_cr, 2) if budget_crores else None
+
+            cost_norm = max(0.0, 1.0 - cost_cr / max(1.0, budget_crores))
+            heat_norm = min(1.0, s["heat"] / 1.5)
+            flood_norm = min(1.0, abs(s["flood"]) / 45.0)
+            score = round(priority_cost * cost_norm + priority_heat * heat_norm + priority_flood * flood_norm + priority_traffic * 0.5, 3)
+
+            candidates.append(
+                {
+                    "design_title": s["title"],
+                    "tree_species": sp["name"] if s["trees"] > 0 else "None",
+                    "tree_species_id": sp["db_id"] if s["trees"] > 0 else None,
+                    "tree_strip_width_m": s["strip"],
+                    "permeable_paving_pct": s["perm"],
+                    "score": score,
+                    "cost_score": round(cost_norm, 3),
+                    "heat_score": round(heat_norm, 3),
+                    "traffic_score": 0.5,
+                    "flood_score": round(flood_norm, 3),
+                    **c,
+                }
+            )
+
+    elif project_type == "park":
+        sp = _find_species(catalog, tree_species or "banyan")
+        for ha, label in [(1.5, "Compact Neighborhood Biodiversity Park"), (2.5, "Integrated Sponge & Canopy Park"), (3.5, "Regional Ecological Retention Oasis")]:
+            result = estimator.estimate_park(ha, budget_crores)
+            if budget_crores and result["estimated_cost_crores"] > budget_crores * 1.2:
+                continue
+            heat_norm = min(1.0, result["heat_reduction_c"] / 2.5)
+            cost_norm = max(0.0, 1.0 - result["estimated_cost_crores"] / max(1.0, budget_crores))
+            flood_norm = min(1.0, abs(result["flood_risk_change_pct"]) / 20.0)
+            score = round(priority_heat * heat_norm + priority_cost * cost_norm + priority_flood * flood_norm + priority_traffic * 0.4, 3)
+            candidates.append(
+                {
+                    "design_title": f"{ha:g} Ha {label}",
+                    "area_hectares": ha,
+                    "tree_species": sp["name"],
+                    "tree_species_id": sp["db_id"],
+                    "permeable_paving_pct": 70.0,
+                    "score": score,
+                    "cost_score": round(cost_norm, 3),
+                    "heat_score": round(heat_norm, 3),
+                    "traffic_score": 0.4,
+                    "flood_score": round(flood_norm, 3),
+                    **result,
+                }
+            )
+
+    elif project_type == "bridge":
+        sp = _find_species(catalog, tree_species or "ashoka")
+        for label, perm, strip in [
+            ("Green-Approach Permeable Bridge", 30.0, 2.0),
+            ("Standard Reinforced Span + Canopy", 15.0, 1.0),
+            ("Minimal Footprint River Crossing", 5.0, 0.5),
+        ]:
+            res = estimator.estimate_bridge(length_km, perm, strip, budget_crores)
+            cost_norm = max(0.0, 1.0 - res["estimated_cost_crores"] / max(1.0, budget_crores))
+            heat_norm = min(1.0, res["heat_reduction_c"] / 1.5)
+            traffic_norm = min(1.0, res["traffic_change_pct"] / 40.0)
+            flood_norm = min(1.0, abs(res["flood_risk_change_pct"]) / 10.0)
+            score = round(priority_cost * cost_norm + priority_heat * heat_norm + priority_traffic * traffic_norm + priority_flood * flood_norm, 3)
+            candidates.append(
+                {
+                    "design_title": label,
+                    "tree_species": sp["name"],
+                    "tree_species_id": sp["db_id"],
+                    "tree_strip_width_m": strip,
+                    "score": score,
+                    **res,
+                }
+            )
+
+    else:  # water_line
+        sp = _find_species(catalog, tree_species or "neem")
+        for label, perm, strip in [
+            ("Permeable Reinstatement & Green Trench", 40.0, 1.5),
+            ("Standard Interlocking Paver Restoration", 20.0, 1.0),
+            ("Rapid Utility Conduit Replacement", 10.0, 0.0),
+        ]:
+            res = estimator.estimate_water_line(length_km, perm, strip, budget_crores)
+            cost_norm = max(0.0, 1.0 - res["estimated_cost_crores"] / max(1.0, budget_crores))
+            heat_norm = min(1.0, res["heat_reduction_c"] / 1.5)
+            flood_norm = min(1.0, abs(res["flood_risk_change_pct"]) / 10.0)
+            score = round(priority_cost * cost_norm + priority_heat * heat_norm + priority_flood * flood_norm + priority_traffic * 0.5, 3)
+            candidates.append(
+                {
+                    "design_title": label,
+                    "tree_species": sp["name"] if res["trees_count"] > 0 else "None",
+                    "tree_species_id": sp["db_id"] if res["trees_count"] > 0 else None,
+                    "tree_strip_width_m": strip,
+                    "score": score,
+                    **res,
+                }
+            )
+
+    candidates.sort(key=lambda x: x.get("score", 0), reverse=True)
+
+    # Deduplicate by design_title + estimated_cost_crores to keep diverse options
+    seen = set()
+    unique: List[dict] = []
+    for c in candidates:
+        key = (c.get("design_title"), c.get("estimated_cost_crores"), c.get("tree_strip_width_m"), c.get("permeable_paving_pct"))
+        if key not in seen:
+            seen.add(key)
+            unique.append(c)
+
+    return unique[:3]
