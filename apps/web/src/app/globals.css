@@ -9,89 +9,166 @@
   --color-notion-secondary: var(--notion-secondary);
   --color-notion-border: var(--notion-border);
   --color-notion-hover: var(--notion-hover);
+  --font-sans: "IBM Plex Sans", "Segoe UI", sans-serif;
+  --font-serif: "Newsreader", "Iowan Old Style", Palatino, Georgia, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 }
 
 :root {
-  /* Light Mode (default) */
   --notion-bg: #ffffff;
-  --notion-sidebar: #f7f7f5;
-  --notion-text: #37352f;
-  --notion-secondary: #787774;
-  --notion-border: #ededeb;
-  --notion-hover: #efeff1;
+  --notion-sidebar: #ffffff;
+  --notion-text: #111827;
+  --notion-secondary: #6b7280;
+  --notion-border: #e5e7eb;
+  --notion-hover: #f3f4f6;
+  --rail: #ffffff;
+  --accent: #1e4636;
+  --accent-soft: #e5efe8;
+  --on-accent: #ffffff;
+  --danger: #8d3b30;
+  --danger-soft: #f8ebe8;
 }
 
 .dark,
 [data-theme="dark"] {
-  /* Dark Mode */
-  --notion-bg: #191919;
-  --notion-sidebar: #202020;
-  --notion-text: #ffffff;
-  --notion-secondary: #9b9a97;
-  --notion-border: #2f2f2f;
-  --notion-hover: #2c2c2c;
+  --notion-bg: #121311;
+  --notion-sidebar: #1b1c18;
+  --notion-text: #eceae3;
+  --notion-secondary: #a39e93;
+  --notion-border: #2e2f29;
+  --notion-hover: #25261f;
+  --rail: #181915;
+  --accent: #c5ddcf;
+  --accent-soft: #243028;
+  --on-accent: #122018;
+  --danger: #e7a69c;
+  --danger-soft: #3a2420;
 }
 
-/* Fallback direct utility classes if dynamic variable theme resolution is delayed by dev-server cache */
 .bg-notion-bg { background-color: var(--notion-bg) !important; }
 .bg-notion-sidebar { background-color: var(--notion-sidebar) !important; }
 .bg-notion-hover { background-color: var(--notion-hover) !important; }
+.bg-rail { background-color: var(--rail) !important; }
 .text-notion-text { color: var(--notion-text) !important; }
 .text-notion-secondary { color: var(--notion-secondary) !important; }
 .border-notion-border { border-color: var(--notion-border) !important; }
 .divide-notion-border > * + * { border-color: var(--notion-border) !important; }
 .placeholder-notion-secondary::placeholder { color: var(--notion-secondary) !important; }
 
+.text-accent { color: var(--accent) !important; }
+.bg-accent { background-color: var(--accent) !important; }
+.bg-accent-soft { background-color: var(--accent-soft) !important; }
+.border-accent { border-color: var(--accent) !important; }
+.text-danger { color: var(--danger) !important; }
+.bg-danger-soft { background-color: var(--danger-soft) !important; }
+.border-danger { border-color: color-mix(in srgb, var(--danger) 35%, transparent) !important; }
+
+.font-serif { font-family: var(--font-serif); }
+.font-mono { font-family: var(--font-mono); }
+
 body {
   background-color: var(--notion-bg);
   color: var(--notion-text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--font-sans);
+  font-feature-settings: "ss01" on;
   min-height: 100vh;
   overflow-x: hidden;
 }
 
-/* Glassmorphism Cards */
-.glass-panel {
-  background: var(--notion-sidebar);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+::selection {
+  background: var(--accent-soft);
+  color: var(--notion-text);
+}
+
+.page-title {
+  font-family: var(--font-serif);
+  font-size: 1.75rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: var(--notion-text);
+}
+
+.page-kicker {
+  font-size: 0.75rem;
+  color: var(--notion-secondary);
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-radius: 6px;
+  font-weight: 500;
+  transition: filter 0.15s ease;
+  cursor: pointer;
+}
+.btn-primary:hover:not(:disabled) { filter: brightness(1.12); }
+.btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.btn-quiet {
+  background: transparent;
+  color: var(--notion-text);
   border: 1px solid var(--notion-border);
-  border-radius: 0.75rem;
+  border-radius: 6px;
+  transition: background 0.15s ease;
+  cursor: pointer;
 }
+.btn-quiet:hover:not(:disabled) { background: var(--notion-hover); }
+.btn-quiet:disabled { opacity: 0.45; cursor: not-allowed; }
 
-.glass-panel-highlight {
-  background: color-mix(in srgb, #10b981 6%, var(--notion-sidebar));
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(16, 185, 129, 0.35);
-  border-radius: 0.75rem;
-}
-
-/* Subtle glow animations */
-@keyframes pulseGlow {
-  0%, 100% {
-    box-shadow: 0 0 15px rgba(16, 185, 129, 0.15);
-  }
-  50% {
-    box-shadow: 0 0 25px rgba(16, 185, 129, 0.35);
-  }
-}
-
-.glow-emerald {
-  animation: pulseGlow 3s infinite ease-in-out;
-}
-
-/* Custom scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
+.field {
   background: var(--notion-bg);
+  border: 1px solid var(--notion-border);
+  border-radius: 6px;
+  color: var(--notion-text);
 }
+.field:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.panel {
+  background: var(--notion-sidebar);
+  border: 1px solid var(--notion-border);
+  border-radius: 8px;
+}
+
+.nav-item {
+  color: var(--notion-secondary);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.nav-item:hover {
+  color: var(--notion-text);
+  background: color-mix(in srgb, var(--notion-text) 5%, transparent);
+}
+.nav-item-active {
+  color: var(--notion-text);
+  background: var(--notion-hover);
+  font-weight: 500;
+}
+
+input[type="range"] {
+  accent-color: var(--accent);
+  height: 2px;
+}
+
+input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+
+.msg-user {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-radius: 14px 14px 4px 14px;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
   background: var(--notion-border);
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--notion-secondary);
+  border-radius: 99px;
 }

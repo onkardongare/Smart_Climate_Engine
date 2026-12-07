@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { Sliders, RefreshCw, ArrowRight, TreePine, AlertCircle } from "lucide-react";
+import { RefreshCw, ArrowRight, AlertCircle } from "lucide-react";
 import {
   infraApi,
   type AnalysisResult,
@@ -126,14 +126,12 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="bg-notion-sidebar border border-notion-border rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-base sm:text-lg font-semibold text-notion-text flex items-center gap-2">
-            <Sliders className="w-4 h-4 text-emerald-400" />
-            <span>Parametric Scenario Simulator</span>
-          </h1>
-          <p className="text-xs sm:text-sm text-notion-secondary mt-0.5">
-            Adjust engineering parameters, tree species, and priority weights to run live backend simulations.
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="max-w-xl">
+          <p className="page-kicker">Simulate</p>
+          <h1 className="page-title mt-1">Try a different design</h1>
+          <p className="text-sm text-notion-secondary mt-2 leading-relaxed">
+            Move the controls. The estimate updates from the same model used in analysis.
           </p>
         </div>
 
@@ -141,10 +139,10 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
           type="button"
           onClick={runSimulation}
           disabled={isSimulating}
-          className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs sm:text-sm font-medium flex items-center gap-2 transition-colors cursor-pointer shrink-0"
+          className="btn-quiet px-3 py-1.5 text-xs flex items-center gap-1.5 shrink-0"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isSimulating ? "animate-spin" : ""}`} />
-          <span>{isSimulating ? "Simulating..." : "Recalculate"}</span>
+          <span>{isSimulating ? "Updating…" : "Recalculate"}</span>
         </button>
       </div>
 
@@ -152,7 +150,7 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
         {/* Controls Column */}
         <div className="lg:col-span-2 space-y-5">
           {/* Parameters */}
-          <div className="bg-notion-sidebar border border-notion-border rounded-xl p-5 space-y-5">
+          <div className="panel p-5 space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-notion-secondary mb-1.5">
@@ -161,7 +159,7 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
                 <select
                   value={projectType}
                   onChange={(e) => setProjectType(e.target.value)}
-                  className="w-full bg-notion-bg border border-notion-border rounded-lg px-3 py-2 text-xs sm:text-sm text-notion-text focus:outline-none focus:border-emerald-500 cursor-pointer"
+                  className="field w-full px-3 py-2 text-sm cursor-pointer"
                 >
                   <option value="road">Road Widening</option>
                   <option value="metro">Metro Corridor</option>
@@ -180,7 +178,7 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
                   type="text"
                   value={corridorName}
                   onChange={(e) => setCorridorName(e.target.value)}
-                  className="w-full bg-notion-bg border border-notion-border rounded-lg px-3 py-2 text-xs sm:text-sm text-notion-text focus:outline-none focus:border-emerald-500"
+                  className="field w-full px-3 py-2 text-sm"
                 />
               </div>
             </div>
@@ -189,7 +187,7 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
               <div>
                 <div className="flex justify-between text-xs mb-1.5">
                   <span className="text-notion-secondary">Corridor Length</span>
-                  <span className="font-mono font-semibold text-emerald-400">{lengthKm} km</span>
+                  <span className="font-mono text-notion-text">{lengthKm} km</span>
                 </div>
                 <input
                   type="range"
@@ -198,7 +196,7 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
                   step="0.1"
                   value={lengthKm}
                   onChange={(e) => setLengthKm(Number(e.target.value))}
-                  className="w-full h-1.5 bg-notion-hover rounded-lg appearance-none cursor-pointer accent-emerald-500"
+                  className="w-full appearance-none cursor-pointer"
                 />
               </div>
 
@@ -206,7 +204,7 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
                 <div>
                   <div className="flex justify-between text-xs mb-1.5">
                     <span className="text-notion-secondary">Width Expansion</span>
-                    <span className="font-mono font-semibold text-blue-400">+{widthIncreaseM} m</span>
+                    <span className="font-mono text-notion-text">+{widthIncreaseM} m</span>
                   </div>
                   <input
                     type="range"
@@ -215,7 +213,7 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
                     step="1"
                     value={widthIncreaseM}
                     onChange={(e) => setWidthIncreaseM(Number(e.target.value))}
-                    className="w-full h-1.5 bg-notion-hover rounded-lg appearance-none cursor-pointer accent-blue-500"
+                    className="w-full appearance-none cursor-pointer"
                   />
                 </div>
               )}
@@ -223,7 +221,7 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
               <div>
                 <div className="flex justify-between text-xs mb-1.5">
                   <span className="text-notion-secondary">Tree Strip Width</span>
-                  <span className="font-mono font-semibold text-emerald-400">{treeStripWidthM} m</span>
+                  <span className="font-mono text-notion-text">{treeStripWidthM} m</span>
                 </div>
                 <input
                   type="range"
@@ -232,14 +230,14 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
                   step="0.5"
                   value={treeStripWidthM}
                   onChange={(e) => setTreeStripWidthM(Number(e.target.value))}
-                  className="w-full h-1.5 bg-notion-hover rounded-lg appearance-none cursor-pointer accent-emerald-500"
+                  className="w-full appearance-none cursor-pointer"
                 />
               </div>
 
               <div>
                 <div className="flex justify-between text-xs mb-1.5">
                   <span className="text-notion-secondary">Permeable Paving</span>
-                  <span className="font-mono font-semibold text-cyan-400">{permeablePavingPct}%</span>
+                  <span className="font-mono text-notion-text">{permeablePavingPct}%</span>
                 </div>
                 <input
                   type="range"
@@ -248,14 +246,14 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
                   step="5"
                   value={permeablePavingPct}
                   onChange={(e) => setPermeablePavingPct(Number(e.target.value))}
-                  className="w-full h-1.5 bg-notion-hover rounded-lg appearance-none cursor-pointer accent-cyan-500"
+                  className="w-full appearance-none cursor-pointer"
                 />
               </div>
 
               <div className="sm:col-span-2">
                 <div className="flex justify-between text-xs mb-1.5">
                   <span className="text-notion-secondary">Sanctioned Budget Ceiling</span>
-                  <span className="font-mono font-semibold text-emerald-400">Rs. {budgetCr} Cr</span>
+                  <span className="font-mono text-notion-text">Rs {budgetCr} Cr</span>
                 </div>
                 <input
                   type="range"
@@ -264,7 +262,7 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
                   step="5"
                   value={budgetCr}
                   onChange={(e) => setBudgetCr(Number(e.target.value))}
-                  className="w-full h-1.5 bg-notion-hover rounded-lg appearance-none cursor-pointer accent-emerald-500"
+                  className="w-full appearance-none cursor-pointer"
                 />
               </div>
             </div>
@@ -291,7 +289,7 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
                       step="5"
                       value={w.val}
                       onChange={(e) => w.set(Number(e.target.value))}
-                      className="w-full h-1.5 bg-notion-hover rounded-lg appearance-none cursor-pointer accent-emerald-500"
+                      className="w-full appearance-none cursor-pointer"
                     />
                   </div>
                 ))}
@@ -300,13 +298,10 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
           </div>
 
           {/* Tree Species Catalog from PostgreSQL */}
-          <div className="bg-notion-sidebar border border-notion-border rounded-xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-notion-text flex items-center gap-2">
-                <TreePine className="w-4 h-4 text-emerald-400" />
-                <span>Tree Species Mix</span>
-              </h2>
-              <span className="text-xs text-notion-secondary">{speciesList.length} catalog species</span>
+          <div className="space-y-3">
+            <div className="flex items-baseline justify-between">
+              <h2 className="font-serif text-lg text-notion-text">Tree species</h2>
+              <span className="text-xs text-notion-secondary">{speciesList.length} in catalog</span>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -319,15 +314,15 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
                     key={sp.id}
                     type="button"
                     onClick={() => setSelectedSpecies(sp.slug)}
-                    className={`p-3 rounded-lg border text-left transition-colors cursor-pointer ${
+                    className={`p-3 rounded-md border text-left transition-colors cursor-pointer bg-notion-sidebar ${
                       isActive
-                        ? "bg-notion-bg border-emerald-500/60"
-                        : "bg-notion-bg/50 border-notion-border hover:border-notion-secondary"
+                        ? "border-accent"
+                        : "border-notion-border hover:border-notion-secondary"
                     }`}
                   >
-                    <div className="text-xs font-semibold text-notion-text truncate">{sp.name}</div>
-                    <div className="text-[11px] text-emerald-400 font-mono mt-1">
-                      {sp.canopy_radius_m}m canopy · {sp.co2_kg_yr} kg/yr
+                    <div className="text-xs font-medium text-notion-text truncate">{sp.name}</div>
+                    <div className="text-[11px] font-mono text-notion-secondary mt-1">
+                      {sp.canopy_radius_m} m canopy · {sp.co2_kg_yr} kg/yr
                     </div>
                     <div className="text-[10px] text-notion-secondary mt-0.5">
                       {sp.native_to_maharashtra ? "Native" : "Ornamental"} · Rs. {sp.cost_per_sapling}
@@ -341,19 +336,17 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
 
         {/* Live Scorecard Column */}
         <div className="space-y-5">
-          <div className="bg-notion-sidebar border border-notion-border rounded-xl p-5 space-y-4">
+          <div className="panel p-5 space-y-4 lg:sticky lg:top-6">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <span className="text-[11px] font-semibold text-emerald-400 uppercase tracking-wider">
-                  Live ML Scorecard
-                </span>
-                <h3 className="text-sm font-semibold text-notion-text mt-0.5">{corridorName}</h3>
+                <p className="text-xs text-notion-secondary">Estimate</p>
+                <h3 className="font-serif text-lg text-notion-text mt-0.5">{corridorName}</h3>
               </div>
-              {isSimulating && <RefreshCw className="w-4 h-4 text-emerald-400 animate-spin shrink-0" />}
+              {isSimulating && <RefreshCw className="w-3.5 h-3.5 text-notion-secondary animate-spin shrink-0 mt-1" />}
             </div>
 
             {error && (
-              <div className="flex items-center gap-2 text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-lg p-2.5">
+              <div className="flex items-center gap-2 text-xs text-danger bg-danger-soft border border-danger rounded-md p-2.5">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{error}</span>
               </div>
@@ -361,52 +354,41 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
 
             {simCandidate ? (
               <>
-                <div className="bg-notion-bg border border-notion-border rounded-lg p-4 text-center">
-                  <span className="text-[11px] text-notion-secondary uppercase block">
-                    Estimated Capex
-                  </span>
-                  <div className="text-2xl font-bold text-emerald-400 font-mono my-1">
-                    Rs. {simCandidate.estimated_cost_crores.toFixed(2)} Cr
+                <div className="border-b border-notion-border pb-4">
+                  <div className="font-serif text-3xl text-notion-text">
+                    Rs {simCandidate.estimated_cost_crores.toFixed(2)}
+                    <span className="text-base text-notion-secondary"> Cr</span>
                   </div>
-                  <div className="text-xs text-notion-secondary">
-                    Headroom:{" "}
-                    <span className={`font-mono font-semibold ${headroom >= 0 ? "text-cyan-400" : "text-rose-400"}`}>
-                      {headroom >= 0 ? `+Rs. ${headroom.toFixed(2)} Cr` : `-Rs. ${Math.abs(headroom).toFixed(2)} Cr`}
+                  <div className="text-xs text-notion-secondary mt-1">
+                    <span className={`font-mono ${headroom >= 0 ? "text-notion-text" : "text-danger"}`}>
+                      {headroom >= 0 ? `${headroom.toFixed(2)} Cr under budget` : `${Math.abs(headroom).toFixed(2)} Cr over budget`}
                     </span>
-                    {scorePct !== null ? ` · Score ${scorePct}/100` : ""}
+                    {scorePct !== null ? ` · ${scorePct}/100` : ""}
                   </div>
                 </div>
 
-                <div className="space-y-2.5 text-xs">
-                  <div className="flex justify-between">
-                    <span className="text-notion-secondary">Surface Cooling</span>
-                    <span className="font-mono font-semibold text-amber-400">
-                      -{simCandidate.heat_reduction_c}°C
+                <div className="space-y-2 text-xs">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-notion-secondary">Cooling</span>
+                    <span className="font-mono text-notion-text">-{simCandidate.heat_reduction_c}°C</span>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-notion-secondary">Traffic</span>
+                    <span className="font-mono text-notion-text">+{simCandidate.traffic_change_pct}%</span>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-notion-secondary">Flood change</span>
+                    <span className="font-mono text-notion-text">{simCandidate.flood_risk_change_pct}%</span>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-notion-secondary">Trees</span>
+                    <span className="font-mono text-notion-text text-right">
+                      {(simCandidate.trees_count ?? 0).toLocaleString()} {simCandidate.tree_species || ""}
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-notion-secondary">Traffic Capacity</span>
-                    <span className="font-mono font-semibold text-blue-400">
-                      +{simCandidate.traffic_change_pct}%
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-notion-secondary">Flood Risk Change</span>
-                    <span className="font-mono font-semibold text-cyan-400">
-                      {simCandidate.flood_risk_change_pct}%
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-notion-secondary">Trees Planted</span>
-                    <span className="font-mono font-semibold text-emerald-400">
-                      {(simCandidate.trees_count ?? 0).toLocaleString()} ({simCandidate.tree_species || "None"})
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-notion-secondary">Carbon Offset</span>
-                    <span className="font-mono font-semibold text-emerald-400">
-                      {simCandidate.carbon_offset_t_per_yr} t CO₂/yr
-                    </span>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-notion-secondary">Carbon</span>
+                    <span className="font-mono text-notion-text">{simCandidate.carbon_offset_t_per_yr} t/yr</span>
                   </div>
                 </div>
 
@@ -424,7 +406,7 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
                         `Evaluate this simulated ${projectType} scenario for ${corridorName}: Rs. ${simCandidate.estimated_cost_crores} Cr cost, -${simCandidate.heat_reduction_c}°C cooling, ${simCandidate.flood_risk_change_pct}% flood risk change, ${simCandidate.trees_count ?? 0} trees.`,
                       )
                     }
-                    className="w-full px-3.5 py-2 rounded-lg bg-notion-bg hover:bg-notion-hover text-notion-text border border-notion-border text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    className="btn-quiet w-full px-3 py-2 text-xs flex items-center justify-center gap-1.5"
                   >
                     <span>Discuss in Assistant</span>
                     <ArrowRight className="w-3.5 h-3.5" />

@@ -7,7 +7,7 @@ spacy
 # LangChain + LangGraph
 langchain==0.2.16
 langchain-community==0.2.16
-langchain-core==0.2.38
+langchain-core==0.2.39
 langgraph==0.2.28
 # ML models
 scikit-learn

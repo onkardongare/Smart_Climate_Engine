@@ -75,14 +75,15 @@ export default function Home() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-notion-bg text-notion-text font-sans">
+    <div className="min-h-screen lg:flex bg-notion-bg text-notion-text font-sans">
       <Navbar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         activeProject={activeProject}
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <div className="flex-1 min-w-0 flex flex-col">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-5 sm:px-8 py-8">
         {activeTab === "infra" && (
           <div className="space-y-5">
             <InfraRequestForm
@@ -131,12 +132,10 @@ export default function Home() {
         )}
       </main>
 
-      <footer className="border-t border-notion-border bg-notion-bg py-4 text-xs text-notion-secondary">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>Smart Climate Engine · Pimpri-Chinchwad Municipal Corporation</span>
-          <span>FastAPI · Express · PostGIS 16 · Next.js</span>
-        </div>
+      <footer className="px-5 sm:px-8 py-5 text-[11px] text-notion-secondary">
+        Pimpri-Chinchwad Municipal Corporation
       </footer>
+      </div>
     </div>
   );
 }
