@@ -2,18 +2,9 @@
 
 import React, { useState } from "react";
 import {
-  CheckCircle2,
-  TreePine,
-  Droplets,
   ChevronDown,
   ChevronUp,
-  Award,
   AlertCircle,
-  MapPin,
-  Clock,
-  Ruler,
-  Sparkles,
-  Activity,
 } from "lucide-react";
 import {
   RadarChart,
@@ -56,25 +47,21 @@ function MetricBar({
   label,
   displayValue,
   pct,
-  barColor,
-  textColor,
 }: {
   label: string;
   displayValue: string;
   pct: number;
-  barColor: string;
-  textColor: string;
 }) {
   return (
     <div>
       <div className="flex justify-between items-center mb-1">
         <span className="text-xs text-notion-secondary">{label}</span>
-        <span className={`text-xs font-semibold font-mono ${textColor}`}>{displayValue}</span>
+        <span className="text-xs font-medium font-mono text-notion-text">{displayValue}</span>
       </div>
-      <div className="w-full bg-notion-hover rounded-full h-1.5 overflow-hidden">
+      <div className="w-full bg-notion-hover rounded-full h-1 overflow-hidden">
         <div
-          className={`h-1.5 rounded-full transition-all duration-300 ${barColor}`}
-          style={{ width: `${Math.min(100, Math.max(4, pct))}%` }}
+          className="h-1 rounded-full transition-all duration-300 bg-accent"
+          style={{ width: `${Math.min(100, Math.max(4, pct))}%`, opacity: 0.85 }}
         />
       </div>
     </div>
@@ -99,102 +86,72 @@ function CandidateCard({
 
   return (
     <div
-      className={`bg-notion-sidebar border rounded-xl p-5 flex flex-col justify-between gap-4 transition-colors ${
-        isApproved || candidate.is_recommended
-          ? "border-emerald-500/60"
-          : "border-notion-border"
+      className={`panel p-5 flex flex-col justify-between gap-4 ${
+        isApproved || candidate.is_recommended ? "border-accent" : ""
       }`}
     >
       <div className="space-y-4">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-start gap-2.5 min-w-0">
-            <div
-              className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-xs font-semibold ${
-                candidate.is_recommended
-                  ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
-                  : "bg-notion-bg text-notion-secondary border border-notion-border"
-              }`}
-            >
-              {candidate.is_recommended ? <Award className="w-3.5 h-3.5" /> : index + 1}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className={`text-xs ${candidate.is_recommended ? "text-accent" : "text-notion-secondary"}`}>
+              {candidate.is_recommended ? "Recommended" : `Option ${index + 1}`}
+              {isApproved ? " · Approved" : ""}
             </div>
-            <div className="min-w-0">
-              <div
-                className={`text-[11px] font-semibold uppercase tracking-wider ${
-                  candidate.is_recommended ? "text-emerald-400" : "text-notion-secondary"
-                }`}
-              >
-                {candidate.is_recommended ? "Recommended" : `Option ${index + 1}`}
-              </div>
-              <div className="text-sm font-semibold text-notion-text leading-snug">
-                {candidate.design_title || `Option ${index + 1}`}
-              </div>
+            <div className="font-serif text-lg leading-snug text-notion-text mt-0.5">
+              {candidate.design_title || `Option ${index + 1}`}
             </div>
           </div>
 
           <div className="text-right shrink-0">
-            <div className="text-base font-bold text-emerald-400 font-mono">
-              Rs. {candidate.estimated_cost_crores.toFixed(2)} Cr
+            <div className="text-sm font-medium font-mono text-notion-text">
+              Rs {candidate.estimated_cost_crores.toFixed(2)} Cr
             </div>
             {candidate.cost_headroom_crores !== undefined && candidate.cost_headroom_crores !== null && (
               <div
-                className={`text-[11px] font-mono ${
-                  candidate.cost_headroom_crores >= 0 ? "text-notion-secondary" : "text-rose-400"
+                className={`text-[11px] font-mono mt-0.5 ${
+                  candidate.cost_headroom_crores >= 0 ? "text-notion-secondary" : "text-danger"
                 }`}
               >
                 {candidate.cost_headroom_crores >= 0
-                  ? `Saves Rs. ${candidate.cost_headroom_crores.toFixed(1)} Cr`
-                  : `+Rs. ${Math.abs(candidate.cost_headroom_crores).toFixed(1)} Cr over`}
+                  ? `${candidate.cost_headroom_crores.toFixed(1)} Cr under`
+                  : `${Math.abs(candidate.cost_headroom_crores).toFixed(1)} Cr over`}
               </div>
             )}
           </div>
         </div>
 
         {(candidate.trees_count ?? 0) > 0 && (
-          <div className="flex items-center gap-2 bg-notion-bg border border-notion-border rounded-lg px-3 py-2 text-xs text-notion-text">
-            <TreePine className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>
-              {candidate.tree_strip_width_m ? `${candidate.tree_strip_width_m}m ` : ""}
-              {candidate.tree_species || "Native"} · {candidate.trees_count?.toLocaleString()} trees
-            </span>
-          </div>
+          <p className="text-xs text-notion-secondary">
+            {candidate.tree_strip_width_m ? `${candidate.tree_strip_width_m} m ` : ""}
+            {candidate.tree_species || "Native"} · {candidate.trees_count?.toLocaleString()} trees
+          </p>
         )}
 
         <div className="space-y-2.5">
           <MetricBar
-            label="Traffic Capacity"
+            label="Traffic"
             displayValue={`${candidate.traffic_change_pct >= 0 ? "+" : ""}${candidate.traffic_change_pct}%`}
             pct={(Math.abs(candidate.traffic_change_pct) / 50) * 100}
-            barColor="bg-blue-400"
-            textColor="text-blue-400"
           />
           <MetricBar
-            label="Surface Cooling"
+            label="Cooling"
             displayValue={`-${candidate.heat_reduction_c}°C`}
             pct={(candidate.heat_reduction_c / 2.5) * 100}
-            barColor="bg-amber-400"
-            textColor="text-amber-400"
           />
           <MetricBar
-            label="Carbon Offset"
+            label="Carbon"
             displayValue={`${candidate.carbon_offset_t_per_yr} t/yr`}
             pct={(candidate.carbon_offset_t_per_yr / 40) * 100}
-            barColor="bg-emerald-400"
-            textColor="text-emerald-400"
           />
           <MetricBar
-            label="Flood Mitigation"
+            label="Flood change"
             displayValue={`${candidate.flood_risk_change_pct}%`}
             pct={(floodReduction / 40) * 100}
-            barColor="bg-cyan-400"
-            textColor="text-cyan-400"
           />
         </div>
 
         {(candidate.permeable_paving_pct ?? 0) > 0 && (
-          <div className="flex items-center gap-1.5 text-xs text-cyan-400">
-            <Droplets className="w-3.5 h-3.5" />
-            <span>{candidate.permeable_paving_pct}% permeable paving</span>
-          </div>
+          <p className="text-xs text-notion-secondary">{candidate.permeable_paving_pct}% permeable paving</p>
         )}
       </div>
 
@@ -214,10 +171,8 @@ function CandidateCard({
               type="button"
               disabled={isApproving || isApproved}
               onClick={() => onApprove(candidate)}
-              className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                isApproved
-                  ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
-                  : "bg-notion-bg hover:bg-notion-hover text-notion-text border border-notion-border"
+              className={`px-3 py-1 text-xs ${
+                isApproved ? "text-accent" : "btn-quiet"
               }`}
             >
               {isApproved ? "Approved" : "Approve"}
@@ -226,7 +181,7 @@ function CandidateCard({
         </div>
 
         {expanded && candidate.brief && (
-          <div className="bg-notion-bg border border-notion-border rounded-lg p-3 text-xs text-notion-secondary leading-relaxed whitespace-pre-wrap">
+          <div className="text-xs text-notion-secondary leading-relaxed whitespace-pre-wrap">
             {candidate.brief}
           </div>
         )}
@@ -255,11 +210,11 @@ function TradeoffRadar({ candidates }: { candidates: DesignCandidate[] }) {
     return row;
   });
 
-  const COLORS = ["#10b981", "#06b6d4", "#f59e0b"];
+  const COLORS = ["#1e4636", "#8a6232", "#5c6570"];
 
   return (
-    <div className="bg-notion-sidebar border border-notion-border rounded-xl p-5">
-      <h3 className="text-sm font-semibold text-notion-text mb-3">Multi-Objective Trade-off Profile</h3>
+    <div className="panel p-5">
+      <h3 className="font-serif text-lg text-notion-text mb-2">Trade-offs</h3>
       <ResponsiveContainer width="100%" height={250}>
         <RadarChart data={data}>
           <PolarGrid stroke="var(--notion-border)" />
@@ -295,22 +250,14 @@ function TradeoffRadar({ candidates }: { candidates: DesignCandidate[] }) {
 
 export function InfraResultDashboard({ result, onApprove, isApproving }: Props) {
   if (!result) {
-    return (
-      <div className="bg-notion-sidebar border border-notion-border rounded-xl p-10 text-center space-y-2">
-        <Sparkles className="w-6 h-6 text-emerald-500 mx-auto" />
-        <h3 className="text-sm font-semibold text-notion-text">No active project analysis yet</h3>
-        <p className="text-xs text-notion-secondary max-w-md mx-auto">
-          Choose a quick template or enter a municipal infrastructure request above to compute Pareto-optimal climate designs.
-        </p>
-      </div>
-    );
+    return null;
   }
 
   if (!result.success) {
     return (
-      <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-4 flex items-center gap-3">
-        <AlertCircle className="w-5 h-5 text-rose-400 shrink-0" />
-        <span className="text-sm text-rose-400">{result.error || "Analysis failed. Please try again."}</span>
+      <div className="bg-danger-soft border border-danger rounded-md p-4 flex items-center gap-3">
+        <AlertCircle className="w-4 h-4 text-danger shrink-0" />
+        <span className="text-sm text-danger">{result.error || "Analysis failed. Please try again."}</span>
       </div>
     );
   }
@@ -323,75 +270,60 @@ export function InfraResultDashboard({ result, onApprove, isApproving }: Props) 
   return (
     <div className="space-y-5">
       {/* Parsed request + Summary */}
-      <div className="bg-notion-sidebar border border-notion-border rounded-xl p-5 space-y-4">
+      <header className="space-y-3 border-b border-notion-border pb-5">
         {parsed && (
-          <div className="flex flex-wrap items-center gap-2.5 text-xs">
-            <span className="px-2.5 py-1 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold uppercase tracking-wide">
-              {parsed.project_type.replace("_", " ")}
-            </span>
-            <span className="flex items-center gap-1 text-notion-text font-medium">
-              <MapPin className="w-3.5 h-3.5 text-notion-secondary" />
-              {parsed.location_description}
-            </span>
-            {parsed.budget_crores && (
-              <span className="font-mono text-emerald-400 font-semibold">
-                Rs. {parsed.budget_crores} Cr
-              </span>
-            )}
-            {parsed.deadline_months && (
-              <span className="flex items-center gap-1 text-notion-secondary bg-notion-bg border border-notion-border rounded-md px-2 py-0.5">
-                <Clock className="w-3 h-3" /> {parsed.deadline_months} mo
-              </span>
-            )}
-            {result.location?.estimated_length_km && (
-              <span className="flex items-center gap-1 text-notion-secondary bg-notion-bg border border-notion-border rounded-md px-2 py-0.5">
-                <Ruler className="w-3 h-3" /> {result.location.estimated_length_km} km
-              </span>
-            )}
-            {result.approved_candidate_id && (
-              <span className="ml-auto flex items-center gap-1 text-emerald-400 font-medium">
-                <CheckCircle2 className="w-3.5 h-3.5" /> Official Approval Recorded
-              </span>
-            )}
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="page-kicker capitalize">
+                {parsed.project_type.replace("_", " ")}
+                {result.approved_candidate_id ? " · Approved" : ""}
+              </p>
+              <h2 className="font-serif text-2xl text-notion-text mt-1">
+                {parsed.location_description}
+              </h2>
+            </div>
+            <dl className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-notion-secondary font-mono">
+              {parsed.budget_crores ? <div>Rs {parsed.budget_crores} Cr</div> : null}
+              {parsed.deadline_months ? <div>{parsed.deadline_months} months</div> : null}
+              {result.location?.estimated_length_km ? <div>{result.location.estimated_length_km} km</div> : null}
+            </dl>
           </div>
         )}
 
         {result.summary && (
-          <p className="text-sm text-notion-text leading-relaxed">{result.summary}</p>
+          <p className="text-sm text-notion-text leading-relaxed max-w-3xl">{result.summary}</p>
         )}
 
         {rulesEntries.length > 0 && (
-          <div className="pt-3 border-t border-notion-border flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-notion-secondary font-medium mr-1">Policy rules:</span>
-            {rulesEntries.map(([k, v]) => (
-              <span
-                key={k}
-                className="px-2.5 py-1 rounded-md bg-notion-bg border border-notion-border text-notion-secondary"
-              >
-                {RULE_LABELS[k]}:{" "}
-                <strong className="text-notion-text font-mono">
+          <p className="text-xs text-notion-secondary leading-relaxed">
+            {rulesEntries.map(([k, v], i) => (
+              <span key={k}>
+                {i > 0 ? " · " : ""}
+                {RULE_LABELS[k]}{" "}
+                <span className="font-mono text-notion-text">
                   {String(v)}
                   {RULE_UNITS[k] || ""}
-                </strong>
+                </span>
               </span>
             ))}
-          </div>
+          </p>
         )}
 
         {sensors.length > 0 && (
-          <div className="pt-3 border-t border-notion-border flex flex-wrap items-center gap-3 text-xs">
-            <span className="text-notion-secondary font-medium flex items-center gap-1">
-              <Activity className="w-3.5 h-3.5 text-cyan-400" /> Nearest PostGIS telemetry:
-            </span>
+          <p className="text-xs text-notion-secondary">
+            Nearby readings:{" "}
             {sensors.slice(0, 3).map((s, idx) => (
-              <span key={idx} className="text-notion-secondary">
-                {s.source}: <strong className="text-notion-text font-mono">{s.value} {s.unit}</strong>{" "}
-                <span className="opacity-70">({s.distance_km} km)</span>
+              <span key={idx}>
+                {idx > 0 ? " · " : ""}
+                {s.source}{" "}
+                <span className="font-mono text-notion-text">
+                  {s.value} {s.unit}
+                </span>
               </span>
             ))}
-          </div>
+          </p>
         )}
-      </div>
+      </header>
 
       {/* Candidate cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

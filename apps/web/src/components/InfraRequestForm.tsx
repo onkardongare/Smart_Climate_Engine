@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Send, RefreshCw, AlertCircle, History } from "lucide-react";
+import { RefreshCw, AlertCircle } from "lucide-react";
 import { infraApi, type AnalysisResult } from "../lib/infra-api";
 
 interface Props {
@@ -63,20 +63,19 @@ export function InfraRequestForm({
   };
 
   return (
-    <div className="bg-notion-sidebar border border-notion-border rounded-xl p-5 space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-base sm:text-lg font-semibold text-notion-text">
-            New Project Analysis
-          </h1>
-          <p className="text-xs sm:text-sm text-notion-secondary mt-0.5">
-            Describe a PCMC infrastructure proposal in plain language to evaluate climate rules and design trade-offs.
+    <section className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="max-w-xl">
+          <p className="page-kicker">New file</p>
+          <h1 className="page-title mt-1">Describe the proposal</h1>
+          <p className="text-sm text-notion-secondary mt-2 leading-relaxed">
+            Write it the way you would in a note. Location, budget, and timeline are read from the text.
           </p>
         </div>
 
         {recentProjects.length > 0 && (
-          <div className="flex items-center gap-2 shrink-0">
-            <History className="w-3.5 h-3.5 text-notion-secondary" />
+          <label className="text-xs text-notion-secondary shrink-0">
+            <span className="block mb-1">Saved files</span>
             <select
               value={activeProjectId || ""}
               onChange={(e) => {
@@ -84,52 +83,51 @@ export function InfraRequestForm({
                 if (found) onSelectProject(found);
               }}
               aria-label="Load saved project"
-              className="bg-notion-bg border border-notion-border rounded-lg px-2.5 py-1.5 text-xs text-notion-text focus:outline-none focus:border-emerald-500 cursor-pointer max-w-[230px]"
+              className="field px-2.5 py-1.5 text-xs text-notion-text cursor-pointer max-w-[240px]"
             >
               {recentProjects.map((proj) => (
                 <option key={proj.request_id} value={proj.request_id}>
-                  {proj.parsed_request?.location_description || "Project"} ({proj.parsed_request?.project_type})
+                  {proj.parsed_request?.location_description || "Project"}
                 </option>
               ))}
             </select>
-          </div>
+          </label>
         )}
       </div>
 
-      {/* Quick fills */}
-      <div className="flex flex-wrap gap-2">
-        {QUICK_FILLS.map((qf) => (
-          <button
-            key={qf.label}
-            type="button"
-            onClick={() => {
-              setQuery(qf.text);
-              setError(null);
-            }}
-            className="px-3 py-1 rounded-lg bg-notion-bg border border-notion-border text-xs text-notion-secondary hover:text-notion-text hover:border-emerald-500/50 transition-colors cursor-pointer"
-          >
-            {qf.label}
-          </button>
-        ))}
-      </div>
+      <form onSubmit={handleSubmit} className="panel p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          {QUICK_FILLS.map((qf) => (
+            <button
+              key={qf.label}
+              type="button"
+              onClick={() => {
+                setQuery(qf.text);
+                setError(null);
+              }}
+              className="text-xs text-notion-secondary hover:text-notion-text underline-offset-2 hover:underline cursor-pointer"
+            >
+              {qf.label}
+            </button>
+          ))}
+        </div>
 
-      <form onSubmit={handleSubmit} className="space-y-3">
         <textarea
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          rows={3}
-          className="w-full bg-notion-bg border border-notion-border rounded-lg p-3 text-sm text-notion-text placeholder-notion-secondary focus:outline-none focus:border-emerald-500 resize-none"
-          placeholder='e.g., "Widen the road between Nigdi and Akurdi by 6 metres, budget Rs 25 crore, complete in 12 months with tree plantation"'
+          rows={4}
+          className="field w-full p-3 text-sm placeholder-notion-secondary resize-none leading-relaxed"
+          placeholder="Widen the road between Nigdi and Akurdi by 6 metres, budget Rs 25 crore, complete in 12 months with tree plantation"
         />
 
         {error && (
-          <div className="flex items-center gap-2 text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-lg px-3 py-2">
+          <div className="flex items-center gap-2 text-xs text-danger bg-danger-soft border border-danger rounded-md px-3 py-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
           <div className="flex items-center gap-2">
             <label htmlFor="officer-name-input" className="text-xs text-notion-secondary whitespace-nowrap">
               Officer
@@ -139,7 +137,7 @@ export function InfraRequestForm({
               type="text"
               value={officerName}
               onChange={(e) => setOfficerName(e.target.value)}
-              className="bg-notion-bg border border-notion-border rounded-lg px-3 py-1.5 text-xs text-notion-text focus:outline-none focus:border-emerald-500 w-44"
+              className="field px-3 py-1.5 text-xs w-44"
               placeholder="Officer name"
             />
           </div>
@@ -147,13 +145,13 @@ export function InfraRequestForm({
           <button
             type="submit"
             disabled={isLoading || !query.trim()}
-            className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-medium text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            className="btn-primary px-4 py-2 text-sm flex items-center justify-center gap-2"
           >
-            {isLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-            <span>{isLoading ? "Analyzing..." : "Analyze Project"}</span>
+            {isLoading && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+            <span>{isLoading ? "Reading…" : "Run analysis"}</span>
           </button>
         </div>
       </form>
-    </div>
+    </section>
   );
 }
