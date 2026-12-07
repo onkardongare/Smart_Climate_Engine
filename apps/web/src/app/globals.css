@@ -15,16 +15,16 @@
 }
 
 :root {
-  --notion-bg: #f3f1eb;
-  --notion-sidebar: #fffcf8;
-  --notion-text: #1c1b17;
-  --notion-secondary: #6d685e;
-  --notion-border: #e0dbd0;
-  --notion-hover: #f0ece3;
-  --rail: #e7e3d8;
+  --notion-bg: #ffffff;
+  --notion-sidebar: #ffffff;
+  --notion-text: #111827;
+  --notion-secondary: #6b7280;
+  --notion-border: #e5e7eb;
+  --notion-hover: #f3f4f6;
+  --rail: #ffffff;
   --accent: #1e4636;
   --accent-soft: #e5efe8;
-  --on-accent: #f7f4ee;
+  --on-accent: #ffffff;
   --danger: #8d3b30;
   --danger-soft: #f8ebe8;
 }
@@ -144,7 +144,8 @@ body {
 }
 .nav-item-active {
   color: var(--notion-text);
-  background: var(--notion-sidebar);
+  background: var(--notion-hover);
+  font-weight: 500;
 }
 
 input[type="range"] {
