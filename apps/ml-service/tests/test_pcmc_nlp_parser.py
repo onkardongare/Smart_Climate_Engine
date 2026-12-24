@@ -47,6 +47,28 @@ class TestPCMCBudgetParsing(unittest.TestCase):
                 self.assertEqual(parsed.location_description, "Wakad")
 
 
+class TestPCMCDeadlineParsing(unittest.TestCase):
+    def test_deadlines_use_only_complete_months(self):
+        cases = [
+            ("1.5 years", 18),
+            ("1.25 years", 15),
+            (".5 year", 6),
+            ("1.2 years", 14),
+            ("2.5 months", 2),
+            ("0.75 month", 0),
+            ("1 year", 12),
+            ("2 years", 24),
+            ("12 months", 12),
+            ("1 month", 1),
+            ("1.2.5 years", None),
+        ]
+        parser = PCMCNLPParser()
+        for duration, expected in cases:
+            with self.subTest(duration=duration):
+                parsed = parser.parse(f"Build road in {duration}")
+                self.assertEqual(parsed.deadline_months, expected)
+
+
 class TestPCMCWidthParsing(unittest.TestCase):
     def test_deadline_months_are_not_read_as_width(self):
         parser = PCMCNLPParser()
