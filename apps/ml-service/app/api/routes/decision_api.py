@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from app.schemas.query import QueryUnderstandingRequest, ProblemType
 from app.services.query_understanding_service import understand_query
 from app.services.environmental_data_service import EnvironmentalDataService
+from app.schemas.risk_analysis import AssessmentStatus, RiskLevel
 from app.services.risk_analysis_service import RiskAnalysisService
 from app.services.scenario_engine_service import ScenarioEngineService
 from app.services.optimization_service import OptimizationService
@@ -240,10 +241,23 @@ def execute_full_decision_pipeline(req: FullPipelineRequest):
         "scenarios": scenarios_resp.scenarios,
         "optimization": opt_resp,
         "nugen_reasoning": (
-            f"Nugen AI Decision Brief: In {region}, under high precipitation stress, "
-            f"evaluating {opt_resp.combinations_evaluated} candidate combinations. "
-            f"Recommended strategy prioritizes nature-based retention and permeable bioswales, "
-            f"delivering maximum multi-hazard resilience within the allocated budget."
+            (
+                f"Risk assessment for '{risk_result.problem_type}' in {region} is "
+                f"not yet implemented (status: {risk_result.assessment_status.value}, "
+                f"risk_level: {risk_result.risk_level.value}). Do not treat this "
+                "hazard as low risk or safe; hazard-specific evaluation is required."
+            )
+            if (
+                risk_result.assessment_status == AssessmentStatus.NOT_ASSESSED
+                or risk_result.risk_level == RiskLevel.UNKNOWN
+                or risk_result.risk_score is None
+            )
+            else (
+                f"Nugen AI Decision Brief: In {region}, under high precipitation stress, "
+                f"evaluating {opt_resp.combinations_evaluated} candidate combinations. "
+                f"Recommended strategy prioritizes nature-based retention and permeable bioswales, "
+                f"delivering maximum multi-hazard resilience within the allocated budget."
+            )
         )
     }
 

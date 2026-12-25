@@ -5,6 +5,7 @@ from app.schemas.optimization import (
     OptimizationResponse,
     OptimizedCombination,
 )
+from app.schemas.risk_analysis import AssessmentStatus, RiskLevel
 from app.schemas.scenario import Scenario
 
 
@@ -19,6 +20,26 @@ class OptimizationService:
             p.lower()
             for p in (request.structured_query.priorities or [])
         ]
+
+        if (
+            request.risk_analysis.assessment_status == AssessmentStatus.NOT_ASSESSED
+            or request.risk_analysis.risk_level == RiskLevel.UNKNOWN
+            or request.risk_analysis.risk_score is None
+        ):
+            return OptimizationResponse(
+                region=request.structured_query.region or "Unknown",
+                problem_type=request.risk_analysis.problem_type,
+                budget=budget,
+                currency=currency,
+                combinations_evaluated=0,
+                optimization_weights={},
+                recommended_combinations=[],
+                optimization_method=(
+                    "Not applicable: hazard risk is unassessed and cannot be "
+                    "scored or treated as safe."
+                ),
+                is_mock_data=True,
+            )
 
         # ---------------------------------------------------------
         # 1. Calculate optimization weights

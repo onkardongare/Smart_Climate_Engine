@@ -1,6 +1,7 @@
 from app.schemas.environmental_data import EnvironmentalDataset
 from app.schemas.query import StructuredQuery
 from app.schemas.risk_analysis import (
+    AssessmentStatus,
     RiskAnalysisResult,
     RiskFactor,
     RiskLevel,
@@ -181,6 +182,7 @@ class RiskAnalysisService:
         return RiskAnalysisResult(
             region=environmental_data.region,
             problem_type=structured_query.problem_type.value,
+            assessment_status=AssessmentStatus.ASSESSED,
             risk_score=risk_score,
             risk_level=risk_level,
             summary=summary,
@@ -195,13 +197,18 @@ class RiskAnalysisService:
         environmental_data: EnvironmentalDataset,
     ) -> RiskAnalysisResult:
 
+        problem_type = structured_query.problem_type.value
+
         return RiskAnalysisResult(
             region=environmental_data.region,
-            problem_type=structured_query.problem_type.value,
-            risk_score=0,
-            risk_level=RiskLevel.LOW,
+            problem_type=problem_type,
+            assessment_status=AssessmentStatus.NOT_ASSESSED,
+            risk_score=None,
+            risk_level=RiskLevel.UNKNOWN,
             summary=(
-                "Risk analysis for this problem type has not been implemented yet."
+                f"Risk analysis for '{problem_type}' has not been implemented "
+                "yet; hazard risk is not assessed and must not be treated as "
+                "low risk or safe."
             ),
             risk_factors=[],
             is_mock_data=environmental_data.is_mock_data,
