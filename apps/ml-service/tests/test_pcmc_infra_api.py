@@ -73,3 +73,25 @@ class TestSimulateParkAreaValidation(unittest.TestCase):
         resp = self._post({"project_type": "road", "length_km": 2.0})
         self.assertEqual(resp.status_code, 200)
         self.assertGreater(resp.json()["data"]["count"], 0)
+
+    def test_road_width_increase_affects_deadline_estimation(self):
+        resp = self._post(
+            {
+                "project_type": "road",
+                "length_km": 2.0,
+                "deadline_months": 10,
+                "budget_crores": 100.0,
+                "permeable_paving_pct": 20.0,
+                "tree_strip_width_m": 1.5,
+            }
+        )
+        self.assertEqual(resp.status_code, 200)
+        candidates = resp.json()["data"]["candidates"]
+        by_width = {}
+        for c in candidates:
+            by_width.setdefault(c["road_width_increase_m"], set()).add(
+                (c["estimated_duration_months"], c["within_deadline"])
+            )
+        self.assertEqual(by_width[2.0], {(10, True)})
+        self.assertEqual(by_width[4.0], {(11, False)})
+        self.assertEqual(by_width[6.0], {(12, False)})

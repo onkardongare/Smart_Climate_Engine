@@ -63,6 +63,61 @@ def _find_species(catalog: List[Dict[str, Any]], query: Optional[str]) -> Dict[s
     return catalog[0]
 
 
+def _estimate_delivery_months(project_type: str, candidate: dict, length_km: float) -> Optional[int]:
+    """Return a heuristic delivery duration estimate in months (not a guaranteed schedule), or None when unknown."""
+    existing = candidate.get("estimated_duration_months")
+    if existing is not None:
+        return existing
+    if project_type == "park":
+        area = candidate.get("area_hectares")
+        return max(3, round(3 + (area if area is not None else 2.5) * 1.5))
+    if project_type == "road":
+        width = candidate.get("road_width_increase_m", candidate.get("width_increase_m", 2.0))
+        return max(4, round(4 + length_km * 2.5 + (width / 2.0)))
+    if project_type == "metro":
+        return max(12, round(12 + length_km * 4.0))
+    if project_type == "drainage":
+        return max(4, round(4 + length_km * 2.0))
+    if project_type == "bridge":
+        return max(8, round(8 + length_km * 3.0))
+    if project_type == "water_line":
+        return max(3, round(3 + length_km * 1.5))
+    return None
+
+
+def _apply_deadline_ranking(
+    candidates: List[dict],
+    project_type: str,
+    length_km: float,
+    deadline_months: Optional[int],
+) -> None:
+    """Annotate candidates with delivery duration and deadline status, and rank accordingly."""
+    for c in candidates:
+        duration = _estimate_delivery_months(project_type, c, length_km)
+        c["estimated_duration_months"] = duration
+        if duration is None:
+            c["within_deadline"] = None
+            c["deadline_status"] = "unknown"
+        elif deadline_months is None:
+            c["within_deadline"] = None
+            c["deadline_status"] = "not_specified"
+        elif duration <= deadline_months:
+            c["within_deadline"] = True
+            c["deadline_status"] = "within_deadline"
+        else:
+            c["within_deadline"] = False
+            c["deadline_status"] = "exceeds_deadline"
+
+    if deadline_months is None:
+        candidates.sort(key=lambda x: x.get("score", 0), reverse=True)
+    else:
+        tier = {True: 2, None: 1, False: 0}
+        candidates.sort(
+            key=lambda x: (tier.get(x.get("within_deadline"), 1), x.get("score", 0)),
+            reverse=True,
+        )
+
+
 def generate_candidates(
     project_type: str,
     length_km: float,
@@ -443,7 +498,7 @@ def generate_candidates(
                 }
             )
 
-    candidates.sort(key=lambda x: x.get("score", 0), reverse=True)
+    _apply_deadline_ranking(candidates, project_type, length_km, deadline_months)
 
     # Deduplicate by design_title + estimated_cost_crores to keep diverse options
     seen = set()
