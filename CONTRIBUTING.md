@@ -99,7 +99,7 @@ These are real issues found during codebase documentation. They make great start
 2. **Lakhs parsed as Crores (100× inflation)** — `apps/ml-service/app/services/pcmc_nlp_parser.py` matches `lac(h)s?` in the same regex as `cr(ore)s?` without dividing by 100.
 3. **Corridor start/end order swapped** — `pcmc_nlp_parser.py` iterates `PCMC_LOCATIONS` in list order rather than order of appearance in the prompt (e.g., *"from Wakad to Nigdi"* becomes `Nigdi to Wakad`).
 4. **Hardcoded `green_infra_requested=True`** — `pcmc_langgraph_workflow.py` (`stage_optimize_and_model`) ignores `parsed["green_infra_requested"]`.
-5. **Unknown project type fallback** — `pcmc_estimator.py` `estimate()` falls back to `estimate_road()` instead of `estimate_general()`.
+5. **Unknown project type fallback (resolved)** — `PCMCEstimator.estimate()` uses `estimate_general()` for projects without a dedicated model. Set `spatial_form` to `site` or `corridor` to override the default.
 6. **Heat model ignores ambient UHI input** — `PCMCTreeHeatModelTool.compute_heat_mitigation()` in `pcmc_external_tools.py` caps at hardcoded `2.5` instead of `ambient_uhi_severity_c`.
 7. **Benchmark/formula drift** — `pcmc_estimator.py` and `pcmc_external_tools.py` (`PCMC_BENCHMARKS`, `PCMCTreeHeatModelTool`) define different unit costs and cooling formulas.
 8. **Negative traffic signs masked** — `pcmc_ai_explainer.py` uses `+{abs(traffic)}%`; `DecisionMatrix.tsx`, `ScenarioSimulator.tsx`, and `InfraRequestForm.tsx` unconditionally prefix `+` to `traffic_change_pct`.
