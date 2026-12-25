@@ -4,6 +4,7 @@ Extracts structured fields from free-text municipal infrastructure requests.
 Uses regex + keyword matching (primary) with optional spaCy enhancement.
 """
 import re
+from fractions import Fraction
 from typing import Optional
 from pydantic import BaseModel
 
@@ -128,12 +129,12 @@ class PCMCNLPParser:
         return None
     
     def _extract_deadline(self, text: str) -> Optional[int]:
-        m = re.search(r'(\d+)\s*(?:month|months)', text, re.I)
-        if m:
-            return int(m.group(1))
-        m = re.search(r'(\d+)\s*(?:year|years)', text, re.I)
-        if m:
-            return int(m.group(1)) * 12
+        """Count complete months after conversion so a deadline is never rounded up."""
+        duration = r'(?<![\d.,])(\d+(?:\.\d+)?|\.\d+)'
+        for unit, months in (('month', 1), ('year', 12)):
+            match = re.search(rf'{duration}\s*{unit}s?\b', text, re.I)
+            if match:
+                return int(Fraction(match.group(1)) * months)
         return None
     
     def _extract_width(self, text: str) -> Optional[float]:
