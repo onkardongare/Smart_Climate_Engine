@@ -71,9 +71,9 @@ export function ProjectHistory({
   const filteredHistorical = historical.filter((h) => {
     if (!q) return true;
     return (
-      h.project_name.toLowerCase().includes(q) ||
-      h.location_description.toLowerCase().includes(q) ||
-      h.project_type.toLowerCase().includes(q) ||
+      (h.project_name ?? "").toLowerCase().includes(q) ||
+      (h.location_description ?? "").toLowerCase().includes(q) ||
+      (h.project_type ?? "").toLowerCase().includes(q) ||
       (h.ward_no || "").toLowerCase().includes(q)
     );
   });
@@ -276,7 +276,7 @@ export function ProjectHistory({
                           <div className="text-[11px] text-notion-secondary">{h.location_description}</div>
                         </td>
                         <td className="px-4 py-3 capitalize text-notion-secondary whitespace-nowrap">
-                          {h.project_type.replace("_", " ")}
+                          {h.project_type?.replace("_", " ") ?? "—"}
                         </td>
                         <td className="px-4 py-3 font-mono text-xs text-notion-secondary whitespace-nowrap">
                           {h.ward_no}

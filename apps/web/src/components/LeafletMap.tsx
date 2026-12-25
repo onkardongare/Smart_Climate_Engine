@@ -178,18 +178,18 @@ export default function LeafletMap({
         }).addTo(groups.historical);
 
         line.bindTooltip(
-          `<strong>${proj.project_name}</strong><br/>${proj.ward_no} · Rs ${proj.actual_cost_crores} Cr · -${proj.heat_reduction_c}°C`,
+          `<strong>${proj.project_name ?? "—"}</strong><br/>${proj.ward_no ?? "—"} · Rs ${proj.actual_cost_crores} Cr · -${proj.heat_reduction_c}°C`,
           { sticky: true },
         );
 
         line.on("click", () => {
           onSelectFeature({
-            title: proj.project_name,
-            subtitle: `${proj.project_type.replace("_", " ").toUpperCase()} · ${proj.ward_no}`,
+            title: proj.project_name ?? "—",
+            subtitle: `${proj.project_type?.replace("_", " ").toUpperCase() ?? "—"} · ${proj.ward_no ?? "—"}`,
             domain: "Completed Historical Project",
             badge: { label: "Completed", tone: "ok" },
             details: [
-              { label: "Corridor", value: proj.location_description },
+              { label: "Corridor", value: proj.location_description ?? "—" },
               { label: "Actual Cost", value: `Rs. ${proj.actual_cost_crores} Cr` },
               { label: "Cooling Achieved", value: `-${proj.heat_reduction_c}°C` },
               { label: "Trees Planted", value: proj.trees_planted.toLocaleString() },

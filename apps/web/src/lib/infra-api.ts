@@ -94,10 +94,10 @@ export interface TreeSpecies {
 
 export interface HistoricalProject {
   id: string;
-  project_name: string;
-  project_type: string;
-  location_description: string;
-  ward_no: string;
+  project_name: string | null;
+  project_type: string | null;
+  location_description: string | null;
+  ward_no: string | null;
   geometry: {
     type: "LineString";
     coordinates: [number, number][];
