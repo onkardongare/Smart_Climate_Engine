@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useId, useRef } from "react";
 import { RefreshCw, ArrowRight, AlertCircle } from "lucide-react";
 import {
   infraApi,
@@ -17,6 +17,7 @@ interface ScenarioSimulatorProps {
 const SITE_TYPES = new Set(["park", "campus", "ecological"]);
 
 export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioSimulatorProps) {
+  const id = useId();
   const parsed = activeProject?.parsed_request;
   const recommended = activeProject?.recommended;
 
@@ -173,10 +174,11 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
           <div className="panel p-5 space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-notion-secondary mb-1.5">
+                <label htmlFor={`${id}-category`} className="block text-xs font-medium text-notion-secondary mb-1.5">
                   Project Category
                 </label>
                 <select
+                  id={`${id}-category`}
                   value={projectType}
                   onChange={(e) => setProjectType(e.target.value)}
                   className="field w-full px-3 py-2 text-sm cursor-pointer"
@@ -200,10 +202,11 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-notion-secondary mb-1.5">
+                <label htmlFor={`${id}-location`} className="block text-xs font-medium text-notion-secondary mb-1.5">
                   Project Location / Name
                 </label>
                 <input
+                  id={`${id}-location`}
                   type="text"
                   value={corridorName}
                   onChange={(e) => setCorridorName(e.target.value)}
@@ -214,10 +217,11 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
               {projectType === "custom" && (
                 <>
                   <div>
-                    <label className="block text-xs font-medium text-notion-secondary mb-1.5">
+                    <label htmlFor={`${id}-custom-type`} className="block text-xs font-medium text-notion-secondary mb-1.5">
                       Custom Project Type
                     </label>
                     <input
+                      id={`${id}-custom-type`}
                       type="text"
                       value={customLabel}
                       onChange={(e) => setCustomLabel(e.target.value)}
@@ -226,12 +230,13 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-notion-secondary mb-1.5">
+                    <div id={`${id}-footprint`} className="block text-xs font-medium text-notion-secondary mb-1.5">
                       Spatial Footprint
-                    </label>
-                    <div className="grid grid-cols-2 gap-2">
+                    </div>
+                    <div role="group" aria-labelledby={`${id}-footprint`} className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
+                        aria-pressed={customSpatialForm === "corridor"}
                         onClick={() => setCustomSpatialForm("corridor")}
                         className={`px-3 py-2 rounded-md border text-xs cursor-pointer ${
                           customSpatialForm === "corridor"
@@ -243,6 +248,7 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
                       </button>
                       <button
                         type="button"
+                        aria-pressed={customSpatialForm === "site"}
                         onClick={() => setCustomSpatialForm("site")}
                         className={`px-3 py-2 rounded-md border text-xs cursor-pointer ${
                           customSpatialForm === "site"
@@ -262,15 +268,17 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
               {isSiteBased ? (
                 <div>
                   <div className="flex justify-between text-xs mb-1.5">
-                    <span className="text-notion-secondary">Site Area</span>
+                    <label htmlFor={`${id}-area`} className="text-notion-secondary">Site Area</label>
                     <span className="font-mono text-notion-text">{areaHectares} ha</span>
                   </div>
                   <input
+                    id={`${id}-area`}
                     type="range"
                     min="0.5"
                     max="25.0"
                     step="0.5"
                     value={areaHectares}
+                    aria-valuetext={`${areaHectares} hectares`}
                     onChange={(e) => setAreaHectares(Number(e.target.value))}
                     className="w-full appearance-none cursor-pointer"
                   />
@@ -278,15 +286,17 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
               ) : (
                 <div>
                   <div className="flex justify-between text-xs mb-1.5">
-                    <span className="text-notion-secondary">Corridor Length</span>
+                    <label htmlFor={`${id}-length`} className="text-notion-secondary">Corridor Length</label>
                     <span className="font-mono text-notion-text">{lengthKm} km</span>
                   </div>
                   <input
+                    id={`${id}-length`}
                     type="range"
                     min="0.5"
                     max="10.0"
                     step="0.1"
                     value={lengthKm}
+                    aria-valuetext={`${lengthKm} kilometres`}
                     onChange={(e) => setLengthKm(Number(e.target.value))}
                     className="w-full appearance-none cursor-pointer"
                   />
@@ -296,15 +306,17 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
               {projectType === "road" && (
                 <div>
                   <div className="flex justify-between text-xs mb-1.5">
-                    <span className="text-notion-secondary">Width Expansion</span>
+                    <label htmlFor={`${id}-width`} className="text-notion-secondary">Width Expansion</label>
                     <span className="font-mono text-notion-text">+{widthIncreaseM} m</span>
                   </div>
                   <input
+                    id={`${id}-width`}
                     type="range"
                     min="2"
                     max="10"
                     step="1"
                     value={widthIncreaseM}
+                    aria-valuetext={`+${widthIncreaseM} metres`}
                     onChange={(e) => setWidthIncreaseM(Number(e.target.value))}
                     className="w-full appearance-none cursor-pointer"
                   />
@@ -313,15 +325,17 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
 
               <div>
                 <div className="flex justify-between text-xs mb-1.5">
-                  <span className="text-notion-secondary">Green Buffer / Canopy Strip</span>
+                  <label htmlFor={`${id}-green-buffer`} className="text-notion-secondary">Green Buffer / Canopy Strip</label>
                   <span className="font-mono text-notion-text">{treeStripWidthM} m</span>
                 </div>
                 <input
+                  id={`${id}-green-buffer`}
                   type="range"
                   min="0"
                   max="5"
                   step="0.5"
                   value={treeStripWidthM}
+                  aria-valuetext={`${treeStripWidthM} metres`}
                   onChange={(e) => setTreeStripWidthM(Number(e.target.value))}
                   className="w-full appearance-none cursor-pointer"
                 />
@@ -329,15 +343,17 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
 
               <div>
                 <div className="flex justify-between text-xs mb-1.5">
-                  <span className="text-notion-secondary">Permeable Paving</span>
+                  <label htmlFor={`${id}-paving`} className="text-notion-secondary">Permeable Paving</label>
                   <span className="font-mono text-notion-text">{permeablePavingPct}%</span>
                 </div>
                 <input
+                  id={`${id}-paving`}
                   type="range"
                   min="0"
                   max="60"
                   step="5"
                   value={permeablePavingPct}
+                  aria-valuetext={`${permeablePavingPct}%`}
                   onChange={(e) => setPermeablePavingPct(Number(e.target.value))}
                   className="w-full appearance-none cursor-pointer"
                 />
@@ -345,15 +361,17 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
 
               <div className="sm:col-span-2">
                 <div className="flex justify-between text-xs mb-1.5">
-                  <span className="text-notion-secondary">Sanctioned Budget Ceiling</span>
+                  <label htmlFor={`${id}-budget`} className="text-notion-secondary">Sanctioned Budget Ceiling</label>
                   <span className="font-mono text-notion-text">Rs {budgetCr} Cr</span>
                 </div>
                 <input
+                  id={`${id}-budget`}
                   type="range"
                   min="5"
                   max="500"
                   step="5"
                   value={budgetCr}
+                  aria-valuetext={`${budgetCr} crore rupees`}
                   onChange={(e) => setBudgetCr(Number(e.target.value))}
                   className="w-full appearance-none cursor-pointer"
                 />
@@ -362,8 +380,8 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
 
             {/* Priority Weights */}
             <div className="pt-4 border-t border-notion-border">
-              <div className="text-xs font-medium text-notion-text mb-3">Objective Priority Weights</div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div id={`${id}-weights`} className="text-xs font-medium text-notion-text mb-3">Objective Priority Weights</div>
+              <div role="group" aria-labelledby={`${id}-weights`} className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 {[
                   { label: "Flood", val: floodWeight, set: setFloodWeight },
                   { label: "Cooling", val: heatWeight, set: setHeatWeight },
@@ -372,15 +390,17 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
                 ].map((w) => (
                   <div key={w.label}>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-notion-secondary">{w.label}</span>
+                      <label htmlFor={`${id}-weight-${w.label}`} className="text-notion-secondary">{w.label}</label>
                       <span className="font-mono text-notion-text">{w.val}%</span>
                     </div>
                     <input
+                      id={`${id}-weight-${w.label}`}
                       type="range"
                       min="5"
                       max="80"
                       step="5"
                       value={w.val}
+                      aria-valuetext={`${w.val}%`}
                       onChange={(e) => w.set(Number(e.target.value))}
                       className="w-full appearance-none cursor-pointer"
                     />
