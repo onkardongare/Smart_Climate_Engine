@@ -24,6 +24,12 @@ export interface EnvironmentalDeps {
   cacheTimeoutMs?: number;
 }
 
+function utcSortKey(value: string): string {
+  // Zod accepts UTC times without seconds and fractions finer than Date's milliseconds.
+  const [time, fraction = ""] = value.slice(0, -1).split(".");
+  return time.padEnd(19, ":00") + fraction.replace(/0+$/, "");
+}
+
 const querySchema = z.object({
   variable: z.string().optional(),
   from: z.string().datetime().optional(),
@@ -32,6 +38,21 @@ const querySchema = z.object({
   lng: z.coerce.number().min(-180).max(180).optional(),
   radius_km: z.coerce.number().positive().default(10),
   limit: z.coerce.number().int().positive().max(500).default(100),
+}).superRefine(({ lat, lng, from, to }, ctx) => {
+  if ((lat === undefined) !== (lng === undefined)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [lat === undefined ? "lat" : "lng"],
+      message: "lat and lng must be supplied together",
+    });
+  }
+  if (from && to && utcSortKey(from) > utcSortKey(to)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["to"],
+      message: "to must be at or after from",
+    });
+  }
 });
 
 export function createEnvironmentalHandlers(deps: EnvironmentalDeps) {
