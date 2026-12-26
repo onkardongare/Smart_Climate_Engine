@@ -22,6 +22,8 @@ class TestParkAreaParsing(unittest.TestCase):
         for text in (
             "Create a 0 ha park",
             "Create a -0.75 hectare park",
+            "Create a park on - 0.75 ha",
+            "Create a park on − 0.75 ha",
             "Create a park in Wakad",
             "Build a road across 2 hectares",
             "Run 1.2.3 ha of park analysis",

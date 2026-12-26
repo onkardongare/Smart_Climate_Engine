@@ -164,6 +164,8 @@ class PCMCNLPParser:
         )
         if not match:
             return None
+        if text[:match.start()].rstrip().endswith(('-', '−')):
+            return None
         area = float(match.group(1))
         return area if math.isfinite(area) and area > 0 else None
 
