@@ -243,6 +243,15 @@ class PCMCEstimator:
         }
 
     def estimate(self, project_type: str, **kwargs) -> dict:
+        """Use a dedicated model when available, otherwise estimate a site or corridor.
+
+        Site, campus and ecological projects default to a site. Other general
+        projects default to a corridor. An explicit spatial_form overrides this.
+        """
+        if not isinstance(project_type, str) or not project_type.strip():
+            raise ValueError("project_type must be a non-empty string")
+        project_type = project_type.strip()
+
         if project_type == "road":
             return self.estimate_road(**kwargs)
         elif project_type == "metro":
@@ -255,7 +264,16 @@ class PCMCEstimator:
             return self.estimate_bridge(**kwargs)
         elif project_type == "water_line":
             return self.estimate_water_line(**kwargs)
-        return self.estimate_road(**kwargs)
+
+        default_form = "site" if project_type in ("site", "campus", "ecological") else "corridor"
+        spatial_form = kwargs.pop("spatial_form", default_form)
+        if spatial_form not in ("site", "corridor"):
+            raise ValueError("spatial_form must be 'site' or 'corridor'")
+
+        # Road widening and metro options do not apply to the general model.
+        for option in ("width_increase_m", "stations", "alignment"):
+            kwargs.pop(option, None)
+        return self.estimate_general(spatial_form=spatial_form, **kwargs)
 
 
 _estimator = None
