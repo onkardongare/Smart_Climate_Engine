@@ -3,6 +3,7 @@ PCMC NLP Parser
 Extracts structured fields from free-text municipal infrastructure requests.
 Uses regex + keyword matching (primary) with optional spaCy enhancement.
 """
+import math
 import re
 from fractions import Fraction
 from typing import Optional
@@ -17,6 +18,7 @@ class ParsedRequest(BaseModel):
     deadline_months: Optional[int] = None
     green_infra_requested: bool = True
     road_width_target_m: Optional[float] = None
+    area_hectares: Optional[float] = None
     special_constraints: dict = {}
     confidence: float = 0.8
 
@@ -72,6 +74,7 @@ class PCMCNLPParser:
             deadline_months=deadline,
             green_infra_requested=green,
             road_width_target_m=width,
+            area_hectares=self._extract_park_area(text) if project_type == "park" else None,
             special_constraints=constraints,
         )
     
@@ -153,6 +156,19 @@ class PCMCNLPParser:
                 return float(m.group(1))
         return None
     
+    def _extract_park_area(self, text: str) -> Optional[float]:
+        match = re.search(
+            r'(?<![\w.,+\-−])(\d+(?:\.\d+)?|\.\d+)\s*-?\s*(?:hectares?|ha)\b',
+            text,
+            re.I,
+        )
+        if not match:
+            return None
+        if text[:match.start()].rstrip().endswith(('-', '−')):
+            return None
+        area = float(match.group(1))
+        return area if math.isfinite(area) and area > 0 else None
+
     def _extract_green_infra(self, text: str) -> bool:
         negative = ["no tree", "no green", "no plant", "without tree", "no vegetation"]
         for neg in negative:

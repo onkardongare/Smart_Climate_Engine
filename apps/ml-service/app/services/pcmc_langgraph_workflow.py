@@ -212,6 +212,7 @@ def stage_optimize_and_model(state: PipelineState) -> PipelineState:
         priority_cost=0.20,
         green_infra_requested=True,
         road_width_target_m=parsed.get("road_width_target_m"),
+        area_hectares=parsed.get("area_hectares"),
     )
 
     state["candidates"] = candidates
