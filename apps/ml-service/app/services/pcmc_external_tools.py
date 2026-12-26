@@ -230,8 +230,35 @@ class PCMCMapTool:
 
     def compute_corridor_metrics(self, start_loc: str, end_loc: str) -> Dict[str, Any]:
         """Computes distance, terrain, and corridor specifics between two locations."""
-        start = self.resolve_location(start_loc)
-        end = self.resolve_location(end_loc)
+        start_blank = not (start_loc or "").strip()
+        end_blank = not (end_loc or "").strip()
+        start = self.resolve_location(start_loc or "") if not start_blank else {
+            "matched_location": "PCMC Metropolitan Area",
+            "coords": (73.8000, 18.6300),
+            "elevation_m": 565,
+            "ward": "Central PCMC",
+            "land_use": "Urban Infrastructure Corridor",
+            "avg_uhi_severity_c": 2.6,
+            "flood_vulnerability": "Moderate",
+            "source": "PCMC Default Centroid",
+        }
+        end = self.resolve_location(end_loc or "") if not end_blank else {
+            "matched_location": "PCMC Metropolitan Area",
+            "coords": (73.8000, 18.6300),
+            "elevation_m": 565,
+            "ward": "Central PCMC",
+            "land_use": "Urban Infrastructure Corridor",
+            "avg_uhi_severity_c": 2.6,
+            "flood_vulnerability": "Moderate",
+            "source": "PCMC Default Centroid",
+        }
+
+        missing_or_unresolved = (
+            start_blank
+            or end_blank
+            or start.get("source") == "PCMC Default Centroid"
+            or end.get("source") == "PCMC Default Centroid"
+        )
 
         c1, c2 = start["coords"], end["coords"]
         lat1, lon1 = math.radians(c1[1]), math.radians(c1[0])
@@ -239,15 +266,30 @@ class PCMCMapTool:
         dlat = lat2 - lat1
         dlon = lon2 - lon1
         a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+        a = min(1.0, max(0.0, a))
         c = 2 * math.asin(math.sqrt(a))
-        distance_km = round(c * 6371, 2)
-        # Avoid 0 distance for same area
-        if distance_km < 0.5:
+        raw_distance_km = c * 6371
+
+        if missing_or_unresolved:
             distance_km = 1.8
+            distance_is_assumed = True
+            distance_source = "assumed_missing_endpoint"
+        elif c1 == c2 or raw_distance_km == 0.0:
+            distance_km = 1.8
+            distance_is_assumed = True
+            distance_source = "assumed_identical_endpoints"
+        else:
+            distance_km = round(raw_distance_km, 2)
+            if distance_km == 0.0:
+                distance_km = round(raw_distance_km, 4)
+            distance_is_assumed = False
+            distance_source = "haversine"
 
         return {
             "corridor": f"{start['matched_location']} to {end['matched_location']}",
             "distance_km": distance_km,
+            "distance_is_assumed": distance_is_assumed,
+            "distance_source": distance_source,
             "start_point": start,
             "end_point": end,
             "avg_uhi_severity_c": round((start["avg_uhi_severity_c"] + end["avg_uhi_severity_c"]) / 2, 2),
