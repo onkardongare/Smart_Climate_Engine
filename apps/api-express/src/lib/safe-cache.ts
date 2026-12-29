@@ -11,6 +11,10 @@ export interface CachePinger {
   ping(): Promise<unknown>;
 }
 
+export interface CacheDeleter {
+  del(key: string): Promise<unknown>;
+}
+
 export interface CacheLogger {
   warn(obj: object, msg: string): void;
 }
@@ -59,6 +63,43 @@ export async function setCached(
     await withTimeout(client.setex(key, ttlSeconds, value), timeoutMs);
   } catch (err) {
     logger.warn({ err, cacheKey: key }, "Cache write failed, continuing without caching");
+  }
+}
+
+export async function deleteCached(
+  client: CacheDeleter,
+  key: string,
+  logger: CacheLogger,
+  timeoutMs: number = DEFAULT_CACHE_TIMEOUT_MS,
+): Promise<boolean> {
+  try {
+    await withTimeout(client.del(key), timeoutMs);
+    return true;
+  } catch (err) {
+    logger.warn(
+      { err, cacheKey: key },
+      "Cache invalidation failed; cached entry may remain stale until TTL expires",
+    );
+    return false;
+  }
+}
+
+export function parseCachedJson<T>(
+  raw: string,
+  key: string,
+  logger: CacheLogger,
+  isValid?: (value: unknown) => value is T,
+): T | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (isValid && !isValid(parsed)) {
+      logger.warn({ cacheKey: key }, "Malformed cached payload shape, falling back to database");
+      return null;
+    }
+    return parsed as T;
+  } catch (err) {
+    logger.warn({ err, cacheKey: key }, "Malformed cached JSON, falling back to database");
+    return null;
   }
 }
 
