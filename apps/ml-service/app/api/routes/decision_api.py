@@ -13,6 +13,7 @@ from app.schemas.risk_analysis import AssessmentStatus, RiskLevel
 from app.services.risk_analysis_service import RiskAnalysisService
 from app.services.scenario_engine_service import ScenarioEngineService
 from app.services.optimization_service import OptimizationService
+from app.services.recommendation_service import recommend_for_scenario
 from app.schemas.optimization import OptimizationRequest
 
 from app.services.chat_decision_service import (
@@ -138,51 +139,14 @@ def simulate_scenario(payload: SimulateScenarioRequest):
 @router.post("/optimization/recommend")
 def recommend_optimization(payload: RecommendRequest):
     """
-    Evaluates scenario trade-offs and generates Nugen AI reasoning explanation.
+    Derives a scenario-based recommendation and explanation from validated
+    scenario interventions, priorities, and budget constraint.
     """
-    scenario_data = payload.scenario or {}
-    priorities = payload.priorities or {"resilience": 0.4, "cost": 0.3, "environment": 0.2, "feasibility": 0.1}
-    
-    raw_budget = payload.budget_constraint if payload.budget_constraint is not None else scenario_data.get("budget", 500000000.0)
-    try:
-        budget = float(raw_budget)
-    except (ValueError, TypeError):
-        budget = 500000000.0
-
-    recommended = {
-        "combination_id": "combo-optimal-d",
-        "scenario_names": ["Wetland & Retention Swales", "Permeable Pavements & Bioswales", "Smart Drain Telemetry"],
-        "total_cost": min(budget, 350000000.0),
-        "currency": "INR",
-        "estimated_flood_risk_reduction_percentage": 78.5,
-        "groundwater_recharge_benefit_percentage": 64.0,
-        "urban_heat_reduction_percentage": 28.0,
-        "environmental_impact_score": 91.5,
-        "implementation_time_months": 14,
-        "optimization_score": 88.4
-    }
-
-    scores = {
-        "resilience": round(priorities.get("resilience", 0.4) * 2.2, 2),
-        "cost": round(priorities.get("cost", 0.3) * 2.7, 2),
-        "environment": round(priorities.get("environment", 0.2) * 4.5, 2),
-        "feasibility": round(priorities.get("feasibility", 0.1) * 8.5, 2),
-        "overall": 0.88
-    }
-
-    explanation = (
-        "Nugen AI Strategic Reasoning: Against the Rs. 50 Cr budget envelope, "
-        "Option D (Integrated Nature-Based Solutions) achieves near-equal flood mitigation (78.5%) "
-        "to full civil drainage while preserving Rs. 15 Cr in fiscal headroom. "
-        "Critically, it solves the hidden trade-off by replenishing groundwater (+64%) "
-        "and reducing urban heat island intensity by ~1.6°C, creating long-term municipal climate resilience."
+    return recommend_for_scenario(
+        scenario=payload.scenario,
+        priorities=payload.priorities,
+        budget_constraint=payload.budget_constraint,
     )
-
-    return {
-        "recommended": recommended,
-        "scores": scores,
-        "explanation": explanation
-    }
 
 
 @router.post("/api/v1/decision/pipeline")
