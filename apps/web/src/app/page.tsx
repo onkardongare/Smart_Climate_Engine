@@ -166,7 +166,9 @@ export default function Home() {
           />
         )}
 
-        {activeTab === "gis" && <GeospatialMap activeProject={activeProject} />}
+        {activeTab === "gis" && (
+          <GeospatialMap key={activeProject?.request_id || "map-empty"} activeProject={activeProject} />
+        )}
 
         {activeTab === "chat" && (
           <OfficialChat
