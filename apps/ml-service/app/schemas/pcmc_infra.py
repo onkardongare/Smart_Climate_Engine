@@ -1,5 +1,5 @@
 import math
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 from typing import Optional
 
 
@@ -11,26 +11,37 @@ class InfraRequestInput(BaseModel):
 
 
 class WeightOverride(BaseModel):
-    priority_flood: float = 0.25
-    priority_heat: float = 0.25
-    priority_traffic: float = 0.25
-    priority_cost: float = 0.25
+    priority_flood: float = Field(default=0.25, ge=0, allow_inf_nan=False)
+    priority_heat: float = Field(default=0.25, ge=0, allow_inf_nan=False)
+    priority_traffic: float = Field(default=0.25, ge=0, allow_inf_nan=False)
+    priority_cost: float = Field(default=0.25, ge=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def normalize_weights(self):
+        names = ("priority_flood", "priority_heat", "priority_traffic", "priority_cost")
+        largest = max(getattr(self, name) for name in names)
+        if largest == 0:
+            raise ValueError("objective weights must have a positive total")
+        scaled_total = sum(getattr(self, name) / largest for name in names)
+        for name in names:
+            setattr(self, name, (getattr(self, name) / largest) / scaled_total)
+        return self
 
 
 class SimulateInput(BaseModel):
     project_type: str
-    length_km: float = 2.0
-    area_hectares: Optional[float] = None
+    length_km: float = Field(default=2.0, ge=0, allow_inf_nan=False)
+    area_hectares: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
     spatial_form: str = "corridor"  # "corridor" | "site"
     custom_label: Optional[str] = None
-    budget_crores: float = 50.0
-    deadline_months: Optional[int] = None
+    budget_crores: float = Field(default=50.0, gt=0, allow_inf_nan=False)
+    deadline_months: Optional[int] = Field(default=None, gt=0)
     green_infra_requested: bool = True
-    road_width_target_m: Optional[float] = None
-    tree_strip_width_m: Optional[float] = None
-    permeable_paving_pct: Optional[float] = None
+    road_width_target_m: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
+    tree_strip_width_m: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    permeable_paving_pct: Optional[float] = Field(default=None, ge=0, le=100, allow_inf_nan=False)
     tree_species: Optional[str] = None
-    weights: WeightOverride = WeightOverride()
+    weights: WeightOverride = Field(default_factory=WeightOverride)
 
     @model_validator(mode="before")
     @classmethod

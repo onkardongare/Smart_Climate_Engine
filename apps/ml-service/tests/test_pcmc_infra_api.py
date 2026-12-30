@@ -55,6 +55,43 @@ class TestSimulateParkAreaValidation(unittest.TestCase):
                 resp = self._post({"project_type": "park", "length_km": 0, "area_hectares": bad_area})
                 self.assertEqual(resp.status_code, 422)
 
+    def test_invalid_simulation_fields_return_422(self):
+        invalid = {
+            "length_km": [-1, "NaN", "Infinity"],
+            "area_hectares": [0, -1, "Infinity"],
+            "budget_crores": [0, -1, "NaN"],
+            "deadline_months": [0, -1],
+            "road_width_target_m": [0, -1, "Infinity"],
+            "tree_strip_width_m": [-1, "NaN"],
+            "permeable_paving_pct": [-1, 101, "Infinity"],
+        }
+        for field, values in invalid.items():
+            for value in values:
+                with self.subTest(field=field, value=value):
+                    resp = self._post({"project_type": "road", field: value})
+                    self.assertEqual(resp.status_code, 422, resp.text)
+
+    def test_weights_are_validated_and_normalized(self):
+        from app.schemas.pcmc_infra import WeightOverride
+
+        for weights in (
+            {"priority_flood": -1},
+            {"priority_heat": "Infinity"},
+            dict.fromkeys(("priority_flood", "priority_heat", "priority_traffic", "priority_cost"), 0),
+        ):
+            with self.subTest(weights=weights):
+                resp = self._post({"project_type": "road", "weights": weights})
+                self.assertEqual(resp.status_code, 422, resp.text)
+        weights = WeightOverride(priority_flood=2, priority_heat=1, priority_traffic=1, priority_cost=0)
+        self.assertEqual(weights.priority_flood, 0.5)
+        self.assertAlmostEqual(sum(weights.model_dump().values()), 1.0)
+        resp = self._post({"project_type": "road", "tree_strip_width_m": 0, "permeable_paving_pct": 100,
+                           "weights": {"priority_flood": 2, "priority_heat": 1, "priority_traffic": 1, "priority_cost": 0}})
+        self.assertEqual(resp.status_code, 200, resp.text)
+        for candidate in resp.json()["data"]["candidates"]:
+            self.assertGreaterEqual(candidate["score"], 0)
+            self.assertLessEqual(candidate["score"], 1)
+
     def test_valid_park_areas_succeed(self):
         for area in (0.75, 2.5, 7):
             with self.subTest(area_hectares=area):
