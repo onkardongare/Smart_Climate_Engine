@@ -1,17 +1,12 @@
-import sys
-import types
 import unittest
+from importlib.util import find_spec
 from unittest.mock import MagicMock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-try:
-    import langgraph  # noqa: F401
-except ImportError:
-    _stub = types.ModuleType("app.services.pcmc_langgraph_workflow")
-    _stub.run_pipeline = MagicMock()
-    sys.modules.setdefault("app.services.pcmc_langgraph_workflow", _stub)
+if find_spec("langgraph") is None:
+    raise unittest.SkipTest("Install LangGraph to run the PCMC infrastructure API tests.")
 
 from app.api.routes.pcmc_infra import router
 

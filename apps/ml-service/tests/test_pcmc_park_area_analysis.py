@@ -1,5 +1,9 @@
 import unittest
+from importlib.util import find_spec
 from unittest.mock import patch
+
+if find_spec("langgraph") is None:
+    raise unittest.SkipTest("Install LangGraph to run the PCMC park-area tests.")
 
 from app.services.pcmc_langgraph_workflow import stage_optimize_and_model, stage_parse
 from app.services.pcmc_nlp_parser import PCMCNLPParser

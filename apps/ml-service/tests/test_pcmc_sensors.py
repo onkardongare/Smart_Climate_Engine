@@ -1,13 +1,13 @@
 import os
 import unittest
 from datetime import UTC, datetime
+from importlib.util import find_spec
 from unittest.mock import patch
 
 import psycopg2
 from psycopg2.extras import RealDictCursor
 
 from app.repositories.environmental_data_repository import EnvironmentalDataRepository
-from app.services import pcmc_langgraph_workflow as workflow
 from app.services.pcmc_external_tools import call_tool_by_name
 
 QUERY = "app.repositories.environmental_data_repository.query_all"
@@ -15,8 +15,11 @@ TEST_DB = os.getenv("PCMC_TEST_DATABASE_URL")
 
 
 class TestNearbySensors(unittest.TestCase):
+    @unittest.skipUnless(find_spec("langgraph"), "Install LangGraph to test the PCMC workflow.")
     @patch(QUERY)
     def test_corridor_and_research_tool_use_the_same_limits(self, query):
+        from app.services import pcmc_langgraph_workflow as workflow
+
         recorded = datetime(2026, 6, 1, 10, 30, tzinfo=UTC)
         reading = {
             "source": "A",
